@@ -16,215 +16,215 @@
         .reef-dashboard .tenant-header h1{margin:0;font-size:clamp(23px,3vw,32px);letter-spacing:-.03em}
         .reef-dashboard .tenant-header p{max-width:650px;margin:9px 0 0;color:#d2e0f2;font-size:14px;line-height:1.8}
         .reef-dashboard .tenant-header-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
-        .tenant-header-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 15px;border:1px solid #ffffff35;border-radius:10px;background:#ffffff12;color:#fff;text-decoration:none;font:inherit;font-size:13px;font-weight:750;transition:background .18s,transform .18s}
-        .tenant-header-actions a.primary{border-color:#fff;background:#fff;color:#173c6a}
-        .tenant-header-actions a:hover{background:#ffffff25;transform:translateY(-1px)}
-        .tenant-header-actions a.primary:hover{background:#eef5ff}
-        .section-kicker{margin:24px 2px 11px;color:#8290a3;font-size:11px;font-weight:800;letter-spacing:.08em}
-        .tenant-stats{display:grid;grid-template-columns:repeat(7,minmax(130px,1fr));gap:12px;margin:0 0 20px}
-        .tenant-stat,.tenant-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 20px #142c4b08}
-        .tenant-stat{position:relative;overflow:hidden;min-height:118px;padding:17px}
-        .tenant-stat:after{content:"";position:absolute;inset:auto -12px -30px auto;width:80px;height:80px;border-radius:50%;background:var(--stat-tint,#edf4fc)}
-        .tenant-stat-label{position:relative;z-index:1;display:flex;align-items:center;gap:8px;color:#68778c;font-size:12px;font-weight:700}
-        .tenant-stat-icon{display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--stat-tint,#edf4fc);color:var(--stat-color,#245ca6);font-size:13px}
-        .tenant-stat strong{position:relative;z-index:1;display:block;margin-top:12px;color:var(--stat-color,#183961);font-size:29px;line-height:1}
-        .tenant-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:18px 0 22px}
-        .tenant-card{padding:22px;margin:18px 0;scroll-margin-top:16px}
-        .tenant-overview .tenant-card{margin:0}
-        .tenant-card-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:17px}
-        .tenant-card-heading h2,.tenant-card h2{margin:0;color:#1b3558;font-size:18px;letter-spacing:-.02em}
-        .tenant-card-heading p{margin:5px 0 0;color:#8490a2;font-size:12px}
-        .tenant-card-link{color:#245ca6;font-size:12px;font-weight:750;text-decoration:none;white-space:nowrap}
-        .tenant-card-link:hover{text-decoration:underline}
-        .recent-users{display:grid;gap:2px}
-        .recent-user{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:11px 0;border-top:1px solid #eef2f7}
-        .recent-user-name{overflow:hidden;color:#263a58;font-size:13px;font-weight:750;text-overflow:ellipsis;white-space:nowrap}
-        .recent-user-email{display:block;overflow:hidden;margin-top:3px;color:#8a96a7;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
-        .recent-user-company{max-width:145px;overflow:hidden;color:#66758b;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
-        .company-permissions-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:13px}
-        .company-permissions-item{min-width:0;overflow:hidden;border:1px solid #e7edf5;border-radius:14px;background:linear-gradient(145deg,#fff,#fbfcfe)}
-        .company-permissions-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:15px 16px 13px;border-bottom:1px solid #edf1f6}
-        .company-permissions-identity{min-width:0}
-        .company-permissions-name{display:block;overflow:hidden;color:#223a5e;font-size:14px;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
-        .company-permissions-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:8px;color:#718096;font-size:11px}
-        .company-permissions-count{display:inline-flex;align-items:center;min-height:24px;padding:4px 8px;border:1px solid #edf1f6;border-radius:7px;background:#fbfcfe}
-        .permission-mode{display:inline-flex;flex:0 0 auto;align-items:center;min-height:25px;padding:4px 9px;border:1px solid #dce8f5;border-radius:99px;background:#edf4fc;color:#245ca6;font-size:10px;font-weight:800}
-        .permission-mode.managed{border-color:#f5e5c4;background:#fff8e8;color:#9a6700}
-        .permission-mode.none{border-color:#e7edf5;background:#f8fafc;color:#718096}
-        .company-permissions-summary{padding:13px 16px 15px}
-        .company-permissions-summary-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;color:#66758b;font-size:11px}
-        .company-permissions-summary-head strong{color:#1b3558;font-size:12px}
-        .permission-modules{display:grid;gap:8px}
-        .permission-module{padding:9px 10px;border:1px solid #edf1f6;border-radius:9px;background:#fff}
-        .permission-module-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-        .permission-module-head strong{min-width:0;overflow:hidden;color:#344054;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
-        .permission-module-key{flex:0 0 auto;color:#98a2b3;font-size:10px;direction:ltr}
-        .permission-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
-        .permission-action{display:inline-flex;align-items:center;padding:3px 7px;border-radius:6px;background:#f1f6fc;color:#526b88;font-size:10px}
-        .permission-preview{display:flex;flex-wrap:wrap;gap:7px}
-        .permission-chip{display:inline-flex;max-width:100%;align-items:center;gap:6px;padding:6px 9px;border:1px solid #e3ebf5;border-radius:8px;background:#fff;color:#526b88;font-size:10px;line-height:1.35}
-        .permission-chip strong{overflow:hidden;max-width:150px;color:#344054;text-overflow:ellipsis;white-space:nowrap}
-        .permission-chip span{color:#245ca6;font-weight:800}
-        .permission-extra[hidden]{display:none}
-        .permission-show-more{display:inline-flex;align-items:center;justify-content:center;min-height:32px;margin-top:9px;padding:6px 10px;border:1px solid #d7e3f2;border-radius:8px;background:#f8fbff;color:#245ca6;font:inherit;font-size:11px;font-weight:800;cursor:pointer}
-        .permission-show-more:hover{border-color:#a9c3df;background:#eef5ff}
-        .permission-modules[hidden]{display:none}
-        .permission-toggle{display:inline-flex;align-items:center;justify-content:center;margin-top:10px;padding:8px 12px!important;border:1px solid #dce8f5!important;border-radius:8px!important;background:#f6f9fd!important;color:#245ca6!important;font-size:11px!important;font-weight:800!important}
-        .permission-toggle:hover{border-color:#b9cee8!important;background:#edf5ff!important;transform:translateY(-1px)}
-        .permission-empty{padding:13px 8px;border:1px dashed #dce4ee;border-radius:9px;color:#8793a4;font-size:11px;text-align:center}
-        .empty-note{padding:20px 10px;color:#8793a4;font-size:13px;text-align:center}
-        .tenant-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
-        .tenant-grid label,.tenant-field{display:grid;gap:6px;color:#45546a;font-size:13px;font-weight:650}
-        .tenant-grid input,.tenant-grid select,.user-edit-form input,.user-edit-form select,.filter-select{width:100%;min-height:40px;padding:9px 11px;border:1px solid #d5deea;border-radius:9px;background:#fff;color:#172033;font:inherit;font-size:13px;transition:border-color .15s,box-shadow .15s}
-        .tenant-grid input:focus,.tenant-grid select:focus,.user-edit-form input:focus,.user-edit-form select:focus,.filter-select:focus{outline:0;border-color:#5f94d0;box-shadow:0 0 0 3px #2c69ae18}
-        .tenant-card button{min-height:39px;padding:9px 15px;border:0;border-radius:9px;background:#245ca6;color:#fff;font:inherit;font-size:13px;font-weight:750;cursor:pointer;transition:background .18s,transform .18s}
-        .tenant-card button:hover{background:#194b8b;transform:translateY(-1px)}
-        .tenant-form-actions{display:flex;align-items:center;gap:12px;margin-top:14px}
-        .tenant-form-note{color:#8793a4;font-size:12px}
-        .company-list{display:grid;gap:12px}
-        .company-item{padding:16px;border:1px solid #e8edf4;border-radius:13px;background:#fcfdff}
-        .company-item-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}
-        .company-item-head strong{color:#223a5e;font-size:14px}
-        .tenant-status{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:5px 10px;font-size:11px;font-weight:800;white-space:nowrap}
-        .tenant-status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-        .tenant-status.active{background:#e9f8ef;color:#13804b}
-        .tenant-status.suspended{background:#fff1ed;color:#b54726}
-        .company-form{display:grid;grid-template-columns:repeat(5,minmax(140px,1fr));gap:11px;align-items:end;margin:0}
-        .company-form label{display:grid;gap:6px;color:#65748a;font-size:11px;font-weight:700}
-        .company-form input,.company-form select{min-width:0;width:100%;height:38px;padding:8px 10px;border:1px solid #dce4ee;border-radius:8px;background:#fff;color:#24364e;font:inherit;font-size:12px}
-        .company-form .company-save{display:flex;align-items:center;justify-content:space-between;gap:10px;grid-column:1/-1}
-        .company-users-count{color:#738197;font-size:12px}
-        .api-company-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px}
-        .api-company-card{overflow:hidden;padding:0;border:1px solid #e3eaf3;border-radius:15px;background:#fff;box-shadow:0 5px 18px #17365b09;transition:border-color .18s,box-shadow .18s}
-        .api-company-card:hover{border-color:#cddced;box-shadow:0 9px 24px #17365b10}
-        .api-company-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 17px;border-bottom:1px solid #edf1f6;background:#fbfcfe}
-        .api-company-identity{display:flex;min-width:0;align-items:center;gap:11px}
-        .api-company-avatar{display:grid;width:38px;height:38px;flex:0 0 38px;place-items:center;border:1px solid #dce8f5;border-radius:12px;background:#edf4fc;color:#245ca6;font-size:16px;font-weight:850}
-        .api-company-head strong{overflow:hidden;color:#223a5e;font-size:15px;text-overflow:ellipsis;white-space:nowrap}
-        .api-company-content{display:grid;gap:13px;padding:15px 17px}
-        .api-company-state{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0;color:#66758b;font-size:11px}
-        .api-company-state>span:not(.api-key-status){display:inline-flex;align-items:center;min-height:27px;padding:5px 9px;border:1px solid #edf1f6;border-radius:8px;background:#fbfcfe}
-        .api-key-status{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #dcefe4;border-radius:99px;background:#f0faf4;color:#13804b;font-size:10px;font-weight:800}
-        .api-key-status:before{width:6px;height:6px;border-radius:50%;background:currentColor;content:""}
-        .api-key-status.is-expired,.api-key-status.is-missing{border-color:#f5dfd5;background:#fff7f2;color:#b54726}
-        .api-company-keybox{padding:11px;border:1px solid #e4ebf3;border-radius:11px;background:#f8fafc}
-        .api-company-key-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;color:#66758b;font-size:11px;font-weight:800}
-        .api-company-key-row{display:flex;align-items:stretch;gap:8px}
-        .api-company-key-value{display:flex;min-width:0;min-height:43px;flex:1;align-items:center;overflow-wrap:anywhere;padding:10px 11px;border:1px solid #e1e8f0;border-radius:9px;background:#fff;color:#17365b;direction:ltr;text-align:left;font-size:11px;line-height:1.55;user-select:all}
-        .api-company-key-row .api-copy-button{display:inline-flex;min-height:43px!important;align-items:center;justify-content:center;gap:7px;padding:8px 11px!important;border-color:#cddced!important;border-radius:9px!important;background:#fff!important;color:#245ca6!important;font-size:11px!important;font-weight:800!important;white-space:nowrap}
-        .api-company-key-row .api-copy-button:hover{border-color:#8fb1d9!important;background:#edf5ff!important}
-        .api-company-key-row .api-copy-button svg{width:15px;height:15px}
-        .api-key-prefix{display:block;overflow-wrap:anywhere;margin:8px 0;padding:10px 12px;border:1px solid #e7edf5;border-radius:8px;background:#fff;color:#245ca6;direction:ltr;text-align:left;font-size:12px}
-        .api-key-copy-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-        .api-key-copy-row .api-key-prefix{flex:1;margin:8px 0}
-        .api-key-copy-status{min-height:20px;color:#13804b;font-size:12px}
-        .api-copy-button{min-height:34px!important;padding:7px 10px!important;border:1px solid #d5deea!important;background:#fff!important;color:#245ca6!important;font-size:11px!important}
-        .api-copy-button:hover{border-color:#b9cee8!important;background:#f6f9fd!important}
-        .api-endpoint-link{justify-content:space-between}
-        .api-endpoint-link code{flex:1}
-        .api-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}
-        .api-overview-card{display:flex;min-width:0;align-items:center;gap:13px;padding:17px;border:1px solid #e4ebf3;border-radius:15px;background:linear-gradient(145deg,#fff,#f8fafd);box-shadow:0 6px 18px #142c4b08}
-        .api-overview-icon{display:grid;width:42px;height:42px;flex:0 0 42px;place-items:center;border:1px solid #e2ebf6;border-radius:13px;background:#edf4fc;color:#245ca6;font-size:18px}
-        .api-overview-card.is-active .api-overview-icon{border-color:#d9f0e2;background:#effaf3;color:#13804b}
-        .api-overview-card.is-expired .api-overview-icon{border-color:#f7e5d7;background:#fff7f2;color:#b54726}
-        .api-overview-copy{display:grid;gap:3px}
-        .api-overview-copy span{color:#718096;font-size:11px;font-weight:700}
-        .api-overview-copy strong{color:#1b3558;font-size:23px;line-height:1}
-        .api-management-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:18px 0}
-        .api-company-search{position:relative;display:flex;min-width:min(100%,300px);max-width:440px;flex:1;align-items:center;gap:9px;padding:0 13px;border:1px solid #dce4ee;border-radius:11px;background:#fff;transition:border-color .15s,box-shadow .15s}
-        .api-company-search:focus-within{border-color:#5f94d0;box-shadow:0 0 0 3px #2c69ae18}
-        .api-company-search svg{width:17px;height:17px;flex:0 0 17px;color:#8290a3}
-        .api-company-search input{width:100%;min-width:0;min-height:43px;padding:0;border:0;outline:0;background:transparent;color:#24364e;font:inherit;font-size:13px}
-        .api-management-links{display:flex;flex-wrap:wrap;gap:8px}
-        .api-management-link{display:inline-flex;min-height:39px;align-items:center;justify-content:center;gap:7px;padding:8px 12px;border:1px solid #dce4ee;border-radius:9px;background:#fff;color:#245ca6;text-decoration:none;font-size:12px;font-weight:800;transition:background .15s,border-color .15s}
-        .api-management-link:hover{border-color:#b9cee8;background:#f6f9fd}
-        .api-endpoint-meta{display:grid;gap:4px;min-width:0;flex:1}
-        .api-endpoint-scope{color:#8a96a7;font-size:10px;direction:ltr;text-align:start}
-        .api-endpoint-link code{min-width:0;overflow-wrap:anywhere;direction:ltr;text-align:left}
-        .api-endpoint-link .api-method{display:inline-flex;min-width:47px;justify-content:center;padding:4px 6px;border-radius:6px;background:#edf4fc;color:#245ca6;font-size:9px;font-weight:900;direction:ltr}
-        .api-endpoint-link .api-method.post{background:#eaf8ef;color:#13804b}
-        .api-endpoint-link .api-method.patch{background:#fff7e6;color:#9a6700}
-        .api-no-results{padding:22px;border:1px dashed #d7e0eb;border-radius:12px;color:#718096;text-align:center;font-size:13px}
-        .api-no-results[hidden]{display:none}
-        .api-filter-count{margin:-5px 0 14px;color:#8793a4;font-size:11px}
-        .api-docs{padding:18px;border:1px solid #e4ebf3;border-radius:13px;background:#f8fafc}
-        .api-docs h3{margin:0;color:#1b3558;font-size:15px}
-        .api-docs p{margin:7px 0;color:#66758b;font-size:12px;line-height:1.75}
-        .api-docs .api-auth-sample{display:block;overflow-wrap:anywhere;margin:10px 0;padding:10px 12px;border:1px solid #e1e8f0;border-radius:9px;background:#fff;color:#17365b;direction:ltr;text-align:left;font-size:11px}
-        .api-company-card[hidden]{display:none}
-        @media(max-width:700px){.api-overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.api-overview-card{align-items:flex-start;flex-direction:column;gap:9px;padding:12px}.api-overview-icon{width:35px;height:35px;flex-basis:35px;border-radius:10px}.api-overview-copy strong{font-size:20px}.api-management-tools{align-items:stretch;flex-direction:column}.api-company-search{max-width:none}.api-management-links>*{flex:1}.api-scope-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
-        @media(max-width:440px){.api-overview{grid-template-columns:1fr}.api-overview-card{align-items:center;flex-direction:row}.api-endpoint-link{align-items:flex-start}.api-endpoint-meta{flex-basis:calc(100% - 65px)}.api-endpoint-link .api-copy-button{margin-inline-start:auto}.api-scope-options{grid-template-columns:1fr}.api-expiry-form>button{width:100%}}
-        .api-success-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:#10243f99;backdrop-filter:blur(5px)}
-        .api-success-modal{position:relative;width:min(560px,100%);max-height:min(90vh,780px);overflow:auto;padding:28px;border:1px solid #e8edf5;border-radius:22px;background:#fff;box-shadow:0 24px 80px #10243f40}
-        .api-success-icon{display:grid;width:58px;height:58px;place-items:center;margin-bottom:16px;border-radius:18px;background:#e9f8ef;color:#13804b;font-size:30px}
-        .api-success-modal h2{margin:0;color:#17365b;font-size:23px}
-        .api-success-modal>p{margin:8px 0 18px;color:#66758b;font-size:13px;line-height:1.7}
-        .api-success-label{display:block;margin:14px 0 6px;color:#475467;font-size:12px;font-weight:800}
-        .api-success-key{display:block;overflow-wrap:anywhere;padding:13px;border:1px solid #dce5f0;border-radius:10px;background:#f8fafc;color:#17365b;direction:ltr;text-align:left;font-size:12px}
-        .api-success-url{display:flex;align-items:center;gap:9px}
-        .api-success-key-row{display:flex;align-items:stretch;gap:9px}
-        .api-success-key-row .api-success-key{min-width:0;flex:1}
-        .api-success-key-row .api-copy-button{display:inline-flex;min-height:44px!important;align-items:center;justify-content:center;gap:8px;padding:8px 14px!important;border:1px solid #cddced!important;border-radius:9px!important;background:#fff!important;color:#245ca6!important;font:inherit;font-size:12px!important;font-weight:800!important;white-space:nowrap;transition:border-color .18s,background .18s,box-shadow .18s}
-        .api-success-key-row .api-copy-button:hover{transform:none;border-color:#9bb8dc!important;background:#f3f8ff!important;color:#194b8b!important}
-        .api-success-key-row .api-copy-button:focus-visible{outline:0;box-shadow:0 0 0 3px #2c69ae24}
-        .api-success-key-row .api-copy-button:active{transform:translateY(1px)}
-        .api-success-key-row .api-copy-button svg{width:16px;height:16px;flex:0 0 16px}
-        .api-success-url code{min-width:0;flex:1;overflow-wrap:anywhere;padding:11px;border:1px solid #e7edf5;border-radius:9px;background:#f8fafc;direction:ltr;text-align:left}
-        .api-success-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}
-        .api-success-actions .secondary{border:1px solid #dce4ee;background:#fff;color:#344054}
-        .api-success-note{margin-top:14px!important;color:#8a5b08!important;font-size:11px!important}
-        .api-success-close{position:absolute;top:15px;inset-inline-end:15px;display:grid;width:36px;height:36px;place-items:center;border:1px solid #e7edf5;border-radius:10px;background:#fff;color:#66758b;font-size:20px;cursor:pointer}
-        .api-copy-toast{position:fixed;right:24px;bottom:24px;z-index:1100;padding:12px 18px;border:1px solid #b7ebc9;border-radius:12px;background:#ecfdf3;color:#067647;font-size:13px;font-weight:750;box-shadow:0 10px 28px #142c4b20}
-        .api-copy-toast[hidden]{display:none}
-        .api-expiry-form{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:11px;margin:0;padding:13px;border:1px solid #edf1f6;border-radius:11px;background:#fff}
-        .api-expiry-form>label{display:grid;width:min(100%,270px);gap:6px;color:#66758b;font-size:11px;font-weight:750}
-        .api-expiry-form input[type=date]{min-width:0;height:39px;padding:8px 10px;border:1px solid #dce4ee;border-radius:8px;background:#fff;color:#24364e;font:inherit;font-size:12px}
-        .api-scope-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;min-width:0;margin:0;padding:10px;border:1px solid #e8edf4;border-radius:9px;background:#fbfcfe}
-        .api-scope-options legend{padding:0 5px;color:#66758b;font-size:11px;font-weight:800}
-        .api-scope-options label{display:flex;min-width:0;min-height:34px;align-items:center;gap:7px;padding:6px 8px;border:1px solid #e8edf4;border-radius:7px;background:#fff;color:#475467;font-size:10px;font-weight:650;direction:ltr}
-        .api-scope-options input[type=checkbox]{width:15px;height:15px;flex:0 0 15px;margin:0;accent-color:#245ca6}
-        .api-expiry-form>button{justify-self:start;min-width:150px}
-        .api-company-scopes{margin:0;color:#77859a;font-size:10px;line-height:1.6}
-        .api-actions{display:flex;flex-wrap:wrap;gap:8px}
-        .api-actions form{margin:0}
-        .api-endpoints-section{display:grid;gap:9px;padding-top:10px;border-top:1px solid #edf1f6}
-        .api-endpoints-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#344054;font-size:12px;font-weight:850;cursor:pointer;list-style:none}
-        .api-endpoints-heading::-webkit-details-marker{display:none}
-        .api-endpoints-heading:after{content:"＋";display:grid;width:23px;height:23px;place-items:center;border:1px solid #e4ebf3;border-radius:7px;color:#66758b;font-size:14px}
-        .api-endpoints-section[open] .api-endpoints-heading:after{content:"−"}
-        .api-endpoint-list{display:grid;gap:7px}
-        .api-endpoint-link{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid #e7edf5;border-radius:8px;background:#fff;color:#245ca6;text-decoration:none}
-        .api-endpoint-link:hover{border-color:#b9cee8;background:#f6f9fd}
-        .api-endpoint-link strong{color:#66758b;font-size:10px}
-        .api-endpoint-link code{overflow-wrap:anywhere;font-size:11px}
-        @media(max-width:520px){.api-company-content{padding:14px}.api-company-head{padding:14px}.api-company-key-row,.api-success-key-row{flex-direction:column}.api-company-key-row .api-copy-button,.api-success-key-row .api-copy-button{width:100%}.api-expiry-form{grid-template-columns:1fr}.api-expiry-form button{width:100%}}
-        .api-docs{margin-top:20px}
-        .api-docs code{direction:ltr}
-        .api-endpoints{display:flex;flex-wrap:wrap;gap:8px}
-        .api-endpoints code{padding:7px 9px;border-radius:7px;background:#f2f5f9;color:#344054}
-        .tenant-table-wrap{overflow:auto;border:1px solid #e9eef5;border-radius:12px}
-        .tenant-table{width:100%;border-collapse:collapse}
-        .tenant-table th,.tenant-table td{padding:12px;text-align:start;border-bottom:1px solid #edf1f6;vertical-align:middle}
-        .tenant-table th{background:#f8fafc;color:#718096;font-size:11px;font-weight:800;white-space:nowrap}
-        .tenant-table td{color:#35465f;font-size:12px}
-        .tenant-table tbody tr:last-child td{border-bottom:0}
-        .user-primary{color:#203754;font-size:13px;font-weight:750}
-        .user-secondary{display:block;margin-top:3px;color:#8995a6;font-size:11px}
-        .user-edit summary{color:#245ca6;font-size:12px;font-weight:750;cursor:pointer;white-space:nowrap}
-        .user-edit[open]{min-width:300px}
-        .user-edit-form{display:grid;grid-template-columns:repeat(2,minmax(150px,1fr));gap:9px;min-width:340px;margin:12px 0 2px}
-        .user-edit-form input,.user-edit-form select{min-width:0;min-height:36px;padding:7px 9px;font-size:12px}
-        .user-edit-form button{grid-column:1/-1;justify-self:start}
-        .tenant-filter{display:flex;flex-wrap:wrap;align-items:end;gap:9px;margin:0 0 15px}
-        .tenant-filter label{display:grid;gap:6px;color:#596a80;font-size:12px;font-weight:750}
-        .tenant-filter select{min-width:220px}
-        .tenant-filter a{padding:10px 4px;color:#66758b;font-size:12px;font-weight:700;text-decoration:none}
-        .tenant-filter a:hover{color:#245ca6}
-        .tenant-success{padding:13px 16px;background:#ecfdf3;color:#067647;border:1px solid #b7ebc9;border-radius:10px;margin:16px 0}
-        .tenant-error{padding:11px 14px;background:#fff1f0;color:#b42318;border:1px solid #fee4e2;border-radius:10px;margin:12px 0;font-size:13px}
-        @media(max-width:1150px){.tenant-stats{grid-template-columns:repeat(4,minmax(130px,1fr))}.company-form{grid-template-columns:repeat(3,minmax(140px,1fr))}}
-        @media(max-width:850px){.tenant-header{align-items:flex-start;padding:26px}.tenant-header-actions{justify-content:flex-start}.tenant-stats{grid-template-columns:repeat(3,minmax(120px,1fr))}}
-        @media(max-width:600px){.tenant-header{display:grid;gap:20px;padding:21px;border-radius:17px}.tenant-header p{font-size:13px}.tenant-header-actions a{flex:1}.tenant-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.tenant-stat{min-height:102px;padding:14px}.tenant-stat strong{font-size:25px}.tenant-card{padding:16px}.tenant-overview{gap:11px}.recent-user{grid-template-columns:minmax(0,1fr) auto;gap:8px}.recent-user-company{display:none}.company-permissions-grid{grid-template-columns:1fr}.company-permissions-head{padding:13px}.company-permissions-summary{padding:12px 13px}.company-form{grid-template-columns:repeat(2,minmax(0,1fr))}.company-form .company-save{align-items:flex-start;flex-direction:column}.user-edit-form{min-width:290px}.tenant-filter select{min-width:190px}}
+        .reef-dashboard .tenant-header-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 15px;border:1px solid #ffffff35;border-radius:10px;background:#ffffff12;color:#fff;text-decoration:none;font:inherit;font-size:13px;font-weight:750;transition:background .18s,transform .18s}
+        .reef-dashboard .tenant-header-actions a.primary{border-color:#fff;background:#fff;color:#173c6a}
+        .reef-dashboard .tenant-header-actions a:hover{background:#ffffff25;transform:translateY(-1px)}
+        .reef-dashboard .tenant-header-actions a.primary:hover{background:#eef5ff}
+        .reef-dashboard .section-kicker{margin:24px 2px 11px;color:#8290a3;font-size:11px;font-weight:800;letter-spacing:.08em}
+        .reef-dashboard .tenant-stats{display:grid;grid-template-columns:repeat(7,minmax(130px,1fr));gap:12px;margin:0 0 20px}
+        .reef-dashboard .tenant-stat,.reef-dashboard .tenant-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 20px #142c4b08}
+        .reef-dashboard .tenant-stat{position:relative;overflow:hidden;min-height:118px;padding:17px}
+        .reef-dashboard .tenant-stat:after{content:"";position:absolute;inset:auto -12px -30px auto;width:80px;height:80px;border-radius:50%;background:var(--stat-tint,#edf4fc)}
+        .reef-dashboard .tenant-stat-label{position:relative;z-index:1;display:flex;align-items:center;gap:8px;color:#68778c;font-size:12px;font-weight:700}
+        .reef-dashboard .tenant-stat-icon{display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:var(--stat-tint,#edf4fc);color:var(--stat-color,#245ca6);font-size:13px}
+        .reef-dashboard .tenant-stat strong{position:relative;z-index:1;display:block;margin-top:12px;color:var(--stat-color,#183961);font-size:29px;line-height:1}
+        .reef-dashboard .tenant-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:18px 0 22px}
+        .reef-dashboard .tenant-card{padding:22px;margin:18px 0;scroll-margin-top:16px}
+        .reef-dashboard .tenant-overview .tenant-card{margin:0}
+        .reef-dashboard .tenant-card-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:17px}
+        .reef-dashboard .tenant-card-heading h2,.reef-dashboard .tenant-card h2{margin:0;color:#1b3558;font-size:18px;letter-spacing:-.02em}
+        .reef-dashboard .tenant-card-heading p{margin:5px 0 0;color:#8490a2;font-size:12px}
+        .reef-dashboard .tenant-card-link{color:#245ca6;font-size:12px;font-weight:750;text-decoration:none;white-space:nowrap}
+        .reef-dashboard .tenant-card-link:hover{text-decoration:underline}
+        .reef-dashboard .recent-users{display:grid;gap:2px}
+        .reef-dashboard .recent-user{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:11px 0;border-top:1px solid #eef2f7}
+        .reef-dashboard .recent-user-name{overflow:hidden;color:#263a58;font-size:13px;font-weight:750;text-overflow:ellipsis;white-space:nowrap}
+        .reef-dashboard .recent-user-email{display:block;overflow:hidden;margin-top:3px;color:#8a96a7;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+        .reef-dashboard .recent-user-company{max-width:145px;overflow:hidden;color:#66758b;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+        .reef-dashboard .company-permissions-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:13px}
+        .reef-dashboard .company-permissions-item{min-width:0;overflow:hidden;border:1px solid #e7edf5;border-radius:14px;background:linear-gradient(145deg,#fff,#fbfcfe)}
+        .reef-dashboard .company-permissions-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:15px 16px 13px;border-bottom:1px solid #edf1f6}
+        .reef-dashboard .company-permissions-identity{min-width:0}
+        .reef-dashboard .company-permissions-name{display:block;overflow:hidden;color:#223a5e;font-size:14px;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
+        .reef-dashboard .company-permissions-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:8px;color:#718096;font-size:11px}
+        .reef-dashboard .company-permissions-count{display:inline-flex;align-items:center;min-height:24px;padding:4px 8px;border:1px solid #edf1f6;border-radius:7px;background:#fbfcfe}
+        .reef-dashboard .permission-mode{display:inline-flex;flex:0 0 auto;align-items:center;min-height:25px;padding:4px 9px;border:1px solid #dce8f5;border-radius:99px;background:#edf4fc;color:#245ca6;font-size:10px;font-weight:800}
+        .reef-dashboard .permission-mode.managed{border-color:#f5e5c4;background:#fff8e8;color:#9a6700}
+        .reef-dashboard .permission-mode.none{border-color:#e7edf5;background:#f8fafc;color:#718096}
+        .reef-dashboard .company-permissions-summary{padding:13px 16px 15px}
+        .reef-dashboard .company-permissions-summary-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;color:#66758b;font-size:11px}
+        .reef-dashboard .company-permissions-summary-head strong{color:#1b3558;font-size:12px}
+        .reef-dashboard .permission-modules{display:grid;gap:8px}
+        .reef-dashboard .permission-module{padding:9px 10px;border:1px solid #edf1f6;border-radius:9px;background:#fff}
+        .reef-dashboard .permission-module-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+        .reef-dashboard .permission-module-head strong{min-width:0;overflow:hidden;color:#344054;font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+        .reef-dashboard .permission-module-key{flex:0 0 auto;color:#98a2b3;font-size:10px;direction:ltr}
+        .reef-dashboard .permission-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+        .reef-dashboard .permission-action{display:inline-flex;align-items:center;padding:3px 7px;border-radius:6px;background:#f1f6fc;color:#526b88;font-size:10px}
+        .reef-dashboard .permission-preview{display:flex;flex-wrap:wrap;gap:7px}
+        .reef-dashboard .permission-chip{display:inline-flex;max-width:100%;align-items:center;gap:6px;padding:6px 9px;border:1px solid #e3ebf5;border-radius:8px;background:#fff;color:#526b88;font-size:10px;line-height:1.35}
+        .reef-dashboard .permission-chip strong{overflow:hidden;max-width:150px;color:#344054;text-overflow:ellipsis;white-space:nowrap}
+        .reef-dashboard .permission-chip span{color:#245ca6;font-weight:800}
+        .reef-dashboard .permission-extra[hidden]{display:none}
+        .reef-dashboard .permission-show-more{display:inline-flex;align-items:center;justify-content:center;min-height:32px;margin-top:9px;padding:6px 10px;border:1px solid #d7e3f2;border-radius:8px;background:#f8fbff;color:#245ca6;font:inherit;font-size:11px;font-weight:800;cursor:pointer}
+        .reef-dashboard .permission-show-more:hover{border-color:#a9c3df;background:#eef5ff}
+        .reef-dashboard .permission-modules[hidden]{display:none}
+        .reef-dashboard .permission-toggle{display:inline-flex;align-items:center;justify-content:center;margin-top:10px;padding:8px 12px!important;border:1px solid #dce8f5!important;border-radius:8px!important;background:#f6f9fd!important;color:#245ca6!important;font-size:11px!important;font-weight:800!important}
+        .reef-dashboard .permission-toggle:hover{border-color:#b9cee8!important;background:#edf5ff!important;transform:translateY(-1px)}
+        .reef-dashboard .permission-empty{padding:13px 8px;border:1px dashed #dce4ee;border-radius:9px;color:#8793a4;font-size:11px;text-align:center}
+        .reef-dashboard .empty-note{padding:20px 10px;color:#8793a4;font-size:13px;text-align:center}
+        .reef-dashboard .tenant-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+        .reef-dashboard .tenant-grid label,.reef-dashboard .tenant-field{display:grid;gap:6px;color:#45546a;font-size:13px;font-weight:650}
+        .reef-dashboard .tenant-grid input,.reef-dashboard .tenant-grid select,.reef-dashboard .user-edit-form input,.reef-dashboard .user-edit-form select,.reef-dashboard .filter-select{width:100%;min-height:40px;padding:9px 11px;border:1px solid #d5deea;border-radius:9px;background:#fff;color:#172033;font:inherit;font-size:13px;transition:border-color .15s,box-shadow .15s}
+        .reef-dashboard .tenant-grid input:focus,.reef-dashboard .tenant-grid select:focus,.reef-dashboard .user-edit-form input:focus,.reef-dashboard .user-edit-form select:focus,.reef-dashboard .filter-select:focus{outline:0;border-color:#5f94d0;box-shadow:0 0 0 3px #2c69ae18}
+        .reef-dashboard .tenant-card button{min-height:39px;padding:9px 15px;border:0;border-radius:9px;background:#245ca6;color:#fff;font:inherit;font-size:13px;font-weight:750;cursor:pointer;transition:background .18s,transform .18s}
+        .reef-dashboard .tenant-card button:hover{background:#194b8b;transform:translateY(-1px)}
+        .reef-dashboard .tenant-form-actions{display:flex;align-items:center;gap:12px;margin-top:14px}
+        .reef-dashboard .tenant-form-note{color:#8793a4;font-size:12px}
+        .reef-dashboard .company-list{display:grid;gap:12px}
+        .reef-dashboard .company-item{padding:16px;border:1px solid #e8edf4;border-radius:13px;background:#fcfdff}
+        .reef-dashboard .company-item-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}
+        .reef-dashboard .company-item-head strong{color:#223a5e;font-size:14px}
+        .reef-dashboard .tenant-status{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:5px 10px;font-size:11px;font-weight:800;white-space:nowrap}
+        .reef-dashboard .tenant-status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+        .reef-dashboard .tenant-status.active{background:#e9f8ef;color:#13804b}
+        .reef-dashboard .tenant-status.suspended{background:#fff1ed;color:#b54726}
+        .reef-dashboard .company-form{display:grid;grid-template-columns:repeat(5,minmax(140px,1fr));gap:11px;align-items:end;margin:0}
+        .reef-dashboard .company-form label{display:grid;gap:6px;color:#65748a;font-size:11px;font-weight:700}
+        .reef-dashboard .company-form input,.reef-dashboard .company-form select{min-width:0;width:100%;height:38px;padding:8px 10px;border:1px solid #dce4ee;border-radius:8px;background:#fff;color:#24364e;font:inherit;font-size:12px}
+        .reef-dashboard .company-form .company-save{display:flex;align-items:center;justify-content:space-between;gap:10px;grid-column:1/-1}
+        .reef-dashboard .company-users-count{color:#738197;font-size:12px}
+        .reef-dashboard .api-company-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:14px}
+        .reef-dashboard .api-company-card{overflow:hidden;padding:0;border:1px solid #e3eaf3;border-radius:15px;background:#fff;box-shadow:0 5px 18px #17365b09;transition:border-color .18s,box-shadow .18s}
+        .reef-dashboard .api-company-card:hover{border-color:#cddced;box-shadow:0 9px 24px #17365b10}
+        .reef-dashboard .api-company-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 17px;border-bottom:1px solid #edf1f6;background:#fbfcfe}
+        .reef-dashboard .api-company-identity{display:flex;min-width:0;align-items:center;gap:11px}
+        .reef-dashboard .api-company-avatar{display:grid;width:38px;height:38px;flex:0 0 38px;place-items:center;border:1px solid #dce8f5;border-radius:12px;background:#edf4fc;color:#245ca6;font-size:16px;font-weight:850}
+        .reef-dashboard .api-company-head strong{overflow:hidden;color:#223a5e;font-size:15px;text-overflow:ellipsis;white-space:nowrap}
+        .reef-dashboard .api-company-content{display:grid;gap:13px;padding:15px 17px}
+        .reef-dashboard .api-company-state{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0;color:#66758b;font-size:11px}
+        .reef-dashboard .api-company-state>span:not(.api-key-status){display:inline-flex;align-items:center;min-height:27px;padding:5px 9px;border:1px solid #edf1f6;border-radius:8px;background:#fbfcfe}
+        .reef-dashboard .api-key-status{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #dcefe4;border-radius:99px;background:#f0faf4;color:#13804b;font-size:10px;font-weight:800}
+        .reef-dashboard .api-key-status:before{width:6px;height:6px;border-radius:50%;background:currentColor;content:""}
+        .reef-dashboard .api-key-status.is-expired,.reef-dashboard .api-key-status.is-missing{border-color:#f5dfd5;background:#fff7f2;color:#b54726}
+        .reef-dashboard .api-company-keybox{padding:11px;border:1px solid #e4ebf3;border-radius:11px;background:#f8fafc}
+        .reef-dashboard .api-company-key-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;color:#66758b;font-size:11px;font-weight:800}
+        .reef-dashboard .api-company-key-row{display:flex;align-items:stretch;gap:8px}
+        .reef-dashboard .api-company-key-value{display:flex;min-width:0;min-height:43px;flex:1;align-items:center;overflow-wrap:anywhere;padding:10px 11px;border:1px solid #e1e8f0;border-radius:9px;background:#fff;color:#17365b;direction:ltr;text-align:left;font-size:11px;line-height:1.55;user-select:all}
+        .reef-dashboard .api-company-key-row .api-copy-button{display:inline-flex;min-height:43px!important;align-items:center;justify-content:center;gap:7px;padding:8px 11px!important;border-color:#cddced!important;border-radius:9px!important;background:#fff!important;color:#245ca6!important;font-size:11px!important;font-weight:800!important;white-space:nowrap}
+        .reef-dashboard .api-company-key-row .api-copy-button:hover{border-color:#8fb1d9!important;background:#edf5ff!important}
+        .reef-dashboard .api-company-key-row .api-copy-button svg{width:15px;height:15px}
+        .reef-dashboard .api-key-prefix{display:block;overflow-wrap:anywhere;margin:8px 0;padding:10px 12px;border:1px solid #e7edf5;border-radius:8px;background:#fff;color:#245ca6;direction:ltr;text-align:left;font-size:12px}
+        .reef-dashboard .api-key-copy-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+        .reef-dashboard .api-key-copy-row .api-key-prefix{flex:1;margin:8px 0}
+        .reef-dashboard .api-key-copy-status{min-height:20px;color:#13804b;font-size:12px}
+        .reef-dashboard .api-copy-button{min-height:34px!important;padding:7px 10px!important;border:1px solid #d5deea!important;background:#fff!important;color:#245ca6!important;font-size:11px!important}
+        .reef-dashboard .api-copy-button:hover{border-color:#b9cee8!important;background:#f6f9fd!important}
+        .reef-dashboard .api-endpoint-link{justify-content:space-between}
+        .reef-dashboard .api-endpoint-link code{flex:1}
+        .reef-dashboard .api-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}
+        .reef-dashboard .api-overview-card{display:flex;min-width:0;align-items:center;gap:13px;padding:17px;border:1px solid #e4ebf3;border-radius:15px;background:linear-gradient(145deg,#fff,#f8fafd);box-shadow:0 6px 18px #142c4b08}
+        .reef-dashboard .api-overview-icon{display:grid;width:42px;height:42px;flex:0 0 42px;place-items:center;border:1px solid #e2ebf6;border-radius:13px;background:#edf4fc;color:#245ca6;font-size:18px}
+        .reef-dashboard .api-overview-card.is-active .api-overview-icon{border-color:#d9f0e2;background:#effaf3;color:#13804b}
+        .reef-dashboard .api-overview-card.is-expired .api-overview-icon{border-color:#f7e5d7;background:#fff7f2;color:#b54726}
+        .reef-dashboard .api-overview-copy{display:grid;gap:3px}
+        .reef-dashboard .api-overview-copy span{color:#718096;font-size:11px;font-weight:700}
+        .reef-dashboard .api-overview-copy strong{color:#1b3558;font-size:23px;line-height:1}
+        .reef-dashboard .api-management-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:18px 0}
+        .reef-dashboard .api-company-search{position:relative;display:flex;min-width:min(100%,300px);max-width:440px;flex:1;align-items:center;gap:9px;padding:0 13px;border:1px solid #dce4ee;border-radius:11px;background:#fff;transition:border-color .15s,box-shadow .15s}
+        .reef-dashboard .api-company-search:focus-within{border-color:#5f94d0;box-shadow:0 0 0 3px #2c69ae18}
+        .reef-dashboard .api-company-search svg{width:17px;height:17px;flex:0 0 17px;color:#8290a3}
+        .reef-dashboard .api-company-search input{width:100%;min-width:0;min-height:43px;padding:0;border:0;outline:0;background:transparent;color:#24364e;font:inherit;font-size:13px}
+        .reef-dashboard .api-management-links{display:flex;flex-wrap:wrap;gap:8px}
+        .reef-dashboard .api-management-link{display:inline-flex;min-height:39px;align-items:center;justify-content:center;gap:7px;padding:8px 12px;border:1px solid #dce4ee;border-radius:9px;background:#fff;color:#245ca6;text-decoration:none;font-size:12px;font-weight:800;transition:background .15s,border-color .15s}
+        .reef-dashboard .api-management-link:hover{border-color:#b9cee8;background:#f6f9fd}
+        .reef-dashboard .api-endpoint-meta{display:grid;gap:4px;min-width:0;flex:1}
+        .reef-dashboard .api-endpoint-scope{color:#8a96a7;font-size:10px;direction:ltr;text-align:start}
+        .reef-dashboard .api-endpoint-link code{min-width:0;overflow-wrap:anywhere;direction:ltr;text-align:left}
+        .reef-dashboard .api-endpoint-link .api-method{display:inline-flex;min-width:47px;justify-content:center;padding:4px 6px;border-radius:6px;background:#edf4fc;color:#245ca6;font-size:9px;font-weight:900;direction:ltr}
+        .reef-dashboard .api-endpoint-link .api-method.post{background:#eaf8ef;color:#13804b}
+        .reef-dashboard .api-endpoint-link .api-method.patch{background:#fff7e6;color:#9a6700}
+        .reef-dashboard .api-no-results{padding:22px;border:1px dashed #d7e0eb;border-radius:12px;color:#718096;text-align:center;font-size:13px}
+        .reef-dashboard .api-no-results[hidden]{display:none}
+        .reef-dashboard .api-filter-count{margin:-5px 0 14px;color:#8793a4;font-size:11px}
+        .reef-dashboard .api-docs{padding:18px;border:1px solid #e4ebf3;border-radius:13px;background:#f8fafc}
+        .reef-dashboard .api-docs h3{margin:0;color:#1b3558;font-size:15px}
+        .reef-dashboard .api-docs p{margin:7px 0;color:#66758b;font-size:12px;line-height:1.75}
+        .reef-dashboard .api-docs .api-auth-sample{display:block;overflow-wrap:anywhere;margin:10px 0;padding:10px 12px;border:1px solid #e1e8f0;border-radius:9px;background:#fff;color:#17365b;direction:ltr;text-align:left;font-size:11px}
+        .reef-dashboard .api-company-card[hidden]{display:none}
+        @media(max-width:700px){.reef-dashboard .api-overview{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.reef-dashboard .api-overview-card{align-items:flex-start;flex-direction:column;gap:9px;padding:12px}.reef-dashboard .api-overview-icon{width:35px;height:35px;flex-basis:35px;border-radius:10px}.reef-dashboard .api-overview-copy strong{font-size:20px}.reef-dashboard .api-management-tools{align-items:stretch;flex-direction:column}.reef-dashboard .api-company-search{max-width:none}.reef-dashboard .api-management-links>*{flex:1}.reef-dashboard .api-scope-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+        @media(max-width:440px){.reef-dashboard .api-overview{grid-template-columns:1fr}.reef-dashboard .api-overview-card{align-items:center;flex-direction:row}.reef-dashboard .api-endpoint-link{align-items:flex-start}.reef-dashboard .api-endpoint-meta{flex-basis:calc(100% - 65px)}.reef-dashboard .api-endpoint-link .api-copy-button{margin-inline-start:auto}.reef-dashboard .api-scope-options{grid-template-columns:1fr}.reef-dashboard .api-expiry-form>button{width:100%}}
+        .reef-dashboard .api-success-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:#10243f99;backdrop-filter:blur(5px)}
+        .reef-dashboard .api-success-modal{position:relative;width:min(560px,100%);max-height:min(90vh,780px);overflow:auto;padding:28px;border:1px solid #e8edf5;border-radius:22px;background:#fff;box-shadow:0 24px 80px #10243f40}
+        .reef-dashboard .api-success-icon{display:grid;width:58px;height:58px;place-items:center;margin-bottom:16px;border-radius:18px;background:#e9f8ef;color:#13804b;font-size:30px}
+        .reef-dashboard .api-success-modal h2{margin:0;color:#17365b;font-size:23px}
+        .reef-dashboard .api-success-modal>p{margin:8px 0 18px;color:#66758b;font-size:13px;line-height:1.7}
+        .reef-dashboard .api-success-label{display:block;margin:14px 0 6px;color:#475467;font-size:12px;font-weight:800}
+        .reef-dashboard .api-success-key{display:block;overflow-wrap:anywhere;padding:13px;border:1px solid #dce5f0;border-radius:10px;background:#f8fafc;color:#17365b;direction:ltr;text-align:left;font-size:12px}
+        .reef-dashboard .api-success-url{display:flex;align-items:center;gap:9px}
+        .reef-dashboard .api-success-key-row{display:flex;align-items:stretch;gap:9px}
+        .reef-dashboard .api-success-key-row .api-success-key{min-width:0;flex:1}
+        .reef-dashboard .api-success-key-row .api-copy-button{display:inline-flex;min-height:44px!important;align-items:center;justify-content:center;gap:8px;padding:8px 14px!important;border:1px solid #cddced!important;border-radius:9px!important;background:#fff!important;color:#245ca6!important;font:inherit;font-size:12px!important;font-weight:800!important;white-space:nowrap;transition:border-color .18s,background .18s,box-shadow .18s}
+        .reef-dashboard .api-success-key-row .api-copy-button:hover{transform:none;border-color:#9bb8dc!important;background:#f3f8ff!important;color:#194b8b!important}
+        .reef-dashboard .api-success-key-row .api-copy-button:focus-visible{outline:0;box-shadow:0 0 0 3px #2c69ae24}
+        .reef-dashboard .api-success-key-row .api-copy-button:active{transform:translateY(1px)}
+        .reef-dashboard .api-success-key-row .api-copy-button svg{width:16px;height:16px;flex:0 0 16px}
+        .reef-dashboard .api-success-url code{min-width:0;flex:1;overflow-wrap:anywhere;padding:11px;border:1px solid #e7edf5;border-radius:9px;background:#f8fafc;direction:ltr;text-align:left}
+        .reef-dashboard .api-success-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}
+        .reef-dashboard .api-success-actions .secondary{border:1px solid #dce4ee;background:#fff;color:#344054}
+        .reef-dashboard .api-success-note{margin-top:14px!important;color:#8a5b08!important;font-size:11px!important}
+        .reef-dashboard .api-success-close{position:absolute;top:15px;inset-inline-end:15px;display:grid;width:36px;height:36px;place-items:center;border:1px solid #e7edf5;border-radius:10px;background:#fff;color:#66758b;font-size:20px;cursor:pointer}
+        .reef-dashboard .api-copy-toast{position:fixed;right:24px;bottom:24px;z-index:1100;padding:12px 18px;border:1px solid #b7ebc9;border-radius:12px;background:#ecfdf3;color:#067647;font-size:13px;font-weight:750;box-shadow:0 10px 28px #142c4b20}
+        .reef-dashboard .api-copy-toast[hidden]{display:none}
+        .reef-dashboard .api-expiry-form{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:11px;margin:0;padding:13px;border:1px solid #edf1f6;border-radius:11px;background:#fff}
+        .reef-dashboard .api-expiry-form>label{display:grid;width:min(100%,270px);gap:6px;color:#66758b;font-size:11px;font-weight:750}
+        .reef-dashboard .api-expiry-form input[type=date]{min-width:0;height:39px;padding:8px 10px;border:1px solid #dce4ee;border-radius:8px;background:#fff;color:#24364e;font:inherit;font-size:12px}
+        .reef-dashboard .api-scope-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;min-width:0;margin:0;padding:10px;border:1px solid #e8edf4;border-radius:9px;background:#fbfcfe}
+        .reef-dashboard .api-scope-options legend{padding:0 5px;color:#66758b;font-size:11px;font-weight:800}
+        .reef-dashboard .api-scope-options label{display:flex;min-width:0;min-height:34px;align-items:center;gap:7px;padding:6px 8px;border:1px solid #e8edf4;border-radius:7px;background:#fff;color:#475467;font-size:10px;font-weight:650;direction:ltr}
+        .reef-dashboard .api-scope-options input[type=checkbox]{width:15px;height:15px;flex:0 0 15px;margin:0;accent-color:#245ca6}
+        .reef-dashboard .api-expiry-form>button{justify-self:start;min-width:150px}
+        .reef-dashboard .api-company-scopes{margin:0;color:#77859a;font-size:10px;line-height:1.6}
+        .reef-dashboard .api-actions{display:flex;flex-wrap:wrap;gap:8px}
+        .reef-dashboard .api-actions form{margin:0}
+        .reef-dashboard .api-endpoints-section{display:grid;gap:9px;padding-top:10px;border-top:1px solid #edf1f6}
+        .reef-dashboard .api-endpoints-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#344054;font-size:12px;font-weight:850;cursor:pointer;list-style:none}
+        .reef-dashboard .api-endpoints-heading::-webkit-details-marker{display:none}
+        .reef-dashboard .api-endpoints-heading:after{content:"＋";display:grid;width:23px;height:23px;place-items:center;border:1px solid #e4ebf3;border-radius:7px;color:#66758b;font-size:14px}
+        .reef-dashboard .api-endpoints-section[open] .api-endpoints-heading:after{content:"−"}
+        .reef-dashboard .api-endpoint-list{display:grid;gap:7px}
+        .reef-dashboard .api-endpoint-link{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid #e7edf5;border-radius:8px;background:#fff;color:#245ca6;text-decoration:none}
+        .reef-dashboard .api-endpoint-link:hover{border-color:#b9cee8;background:#f6f9fd}
+        .reef-dashboard .api-endpoint-link strong{color:#66758b;font-size:10px}
+        .reef-dashboard .api-endpoint-link code{overflow-wrap:anywhere;font-size:11px}
+        @media(max-width:520px){.reef-dashboard .api-company-content{padding:14px}.reef-dashboard .api-company-head{padding:14px}.reef-dashboard .api-company-key-row,.reef-dashboard .api-success-key-row{flex-direction:column}.reef-dashboard .api-company-key-row .api-copy-button,.reef-dashboard .api-success-key-row .api-copy-button{width:100%}.reef-dashboard .api-expiry-form{grid-template-columns:1fr}.reef-dashboard .api-expiry-form button{width:100%}}
+        .reef-dashboard .api-docs{margin-top:20px}
+        .reef-dashboard .api-docs code{direction:ltr}
+        .reef-dashboard .api-endpoints{display:flex;flex-wrap:wrap;gap:8px}
+        .reef-dashboard .api-endpoints code{padding:7px 9px;border-radius:7px;background:#f2f5f9;color:#344054}
+        .reef-dashboard .tenant-table-wrap{overflow:auto;border:1px solid #e9eef5;border-radius:12px}
+        .reef-dashboard .tenant-table{width:100%;border-collapse:collapse}
+        .reef-dashboard .tenant-table th,.reef-dashboard .tenant-table td{padding:12px;text-align:start;border-bottom:1px solid #edf1f6;vertical-align:middle}
+        .reef-dashboard .tenant-table th{background:#f8fafc;color:#718096;font-size:11px;font-weight:800;white-space:nowrap}
+        .reef-dashboard .tenant-table td{color:#35465f;font-size:12px}
+        .reef-dashboard .tenant-table tbody tr:last-child td{border-bottom:0}
+        .reef-dashboard .user-primary{color:#203754;font-size:13px;font-weight:750}
+        .reef-dashboard .user-secondary{display:block;margin-top:3px;color:#8995a6;font-size:11px}
+        .reef-dashboard .user-edit summary{color:#245ca6;font-size:12px;font-weight:750;cursor:pointer;white-space:nowrap}
+        .reef-dashboard .user-edit[open]{min-width:300px}
+        .reef-dashboard .user-edit-form{display:grid;grid-template-columns:repeat(2,minmax(150px,1fr));gap:9px;min-width:340px;margin:12px 0 2px}
+        .reef-dashboard .user-edit-form input,.reef-dashboard .user-edit-form select{min-width:0;min-height:36px;padding:7px 9px;font-size:12px}
+        .reef-dashboard .user-edit-form button{grid-column:1/-1;justify-self:start}
+        .reef-dashboard .tenant-filter{display:flex;flex-wrap:wrap;align-items:end;gap:9px;margin:0 0 15px}
+        .reef-dashboard .tenant-filter label{display:grid;gap:6px;color:#596a80;font-size:12px;font-weight:750}
+        .reef-dashboard .tenant-filter select{min-width:220px}
+        .reef-dashboard .tenant-filter a{padding:10px 4px;color:#66758b;font-size:12px;font-weight:700;text-decoration:none}
+        .reef-dashboard .tenant-filter a:hover{color:#245ca6}
+        .reef-dashboard .tenant-success{padding:13px 16px;background:#ecfdf3;color:#067647;border:1px solid #b7ebc9;border-radius:10px;margin:16px 0}
+        .reef-dashboard .tenant-error{padding:11px 14px;background:#fff1f0;color:#b42318;border:1px solid #fee4e2;border-radius:10px;margin:12px 0;font-size:13px}
+        @media(max-width:1150px){.reef-dashboard .tenant-stats{grid-template-columns:repeat(4,minmax(130px,1fr))}.reef-dashboard .company-form{grid-template-columns:repeat(3,minmax(140px,1fr))}}
+        @media(max-width:850px){.reef-dashboard .tenant-header{align-items:flex-start;padding:26px}.reef-dashboard .tenant-header-actions{justify-content:flex-start}.reef-dashboard .tenant-stats{grid-template-columns:repeat(3,minmax(120px,1fr))}}
+        @media(max-width:600px){.reef-dashboard .tenant-header{display:grid;gap:20px;padding:21px;border-radius:17px}.reef-dashboard .tenant-header p{font-size:13px}.reef-dashboard .tenant-header-actions a{flex:1}.reef-dashboard .tenant-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.reef-dashboard .tenant-stat{min-height:102px;padding:14px}.reef-dashboard .tenant-stat strong{font-size:25px}.reef-dashboard .tenant-card{padding:16px}.reef-dashboard .tenant-overview{gap:11px}.reef-dashboard .recent-user{grid-template-columns:minmax(0,1fr) auto;gap:8px}.reef-dashboard .recent-user-company{display:none}.reef-dashboard .company-permissions-grid{grid-template-columns:1fr}.reef-dashboard .company-permissions-head{padding:13px}.reef-dashboard .company-permissions-summary{padding:12px 13px}.reef-dashboard .company-form{grid-template-columns:repeat(2,minmax(0,1fr))}.reef-dashboard .company-form .company-save{align-items:flex-start;flex-direction:column}.reef-dashboard .user-edit-form{min-width:290px}.reef-dashboard .tenant-filter select{min-width:190px}}
     </style>
 <div class="reef-dashboard">
 <main class="tenant-page">

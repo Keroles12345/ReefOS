@@ -18,6 +18,11 @@
                 radial-gradient(circle at 92% 10%, rgba(20, 184, 166, 0.10), transparent 40%);
         }
 
+        .reef-dashboard .booking-launcher {
+            min-height: min(60vh, 520px);
+            max-height: 520px;
+        }
+
         .reef-dashboard .hero-block {
             background: linear-gradient(135deg, #075985 0%, #0e7490 55%, #0891b2 100%);
             position: relative;
@@ -158,7 +163,7 @@
 <div class="booking-page text-slate-900 antialiased">
 
 {{-- Page behind the popup just shows a launcher; the whole booking flow lives in the modal below --}}
-<div class="flex min-h-screen items-center justify-center p-4">
+<div class="booking-launcher flex items-center justify-center p-4">
     <button
         type="button"
         onclick="openBookingModal()"
