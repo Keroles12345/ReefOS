@@ -32,7 +32,7 @@ class DashboardTemplateTranslator
         $source = preg_replace_callback(
             '/\{\{.*?\}\}/s',
             static function (array $matches) use (&$bladeExpressions): string {
-                $placeholder = '<!--DASHBOARD_EXPRESSION_'.count($bladeExpressions).'-->';
+                $placeholder = '__DASHBOARD_EXPRESSION_'.count($bladeExpressions).'__';
                 $bladeExpressions[$placeholder] = $matches[0];
 
                 return $placeholder;
@@ -204,7 +204,7 @@ class DashboardTemplateTranslator
             return $text;
         }
 
-        $parts = preg_split('/(\{\{.*?\}\})/s', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $parts = preg_split('/(\{\{.*?\}\}|__DASHBOARD_EXPRESSION_\d+__)/s', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
         if ($parts === false) {
             return $text;
         }
@@ -255,6 +255,7 @@ class DashboardTemplateTranslator
                     $translated .= $literal;
                 }
                 $index = $end;
+
                 continue;
             }
 
@@ -263,6 +264,7 @@ class DashboardTemplateTranslator
                 $end = $end === false ? $length : $end;
                 $translated .= substr($script, $index, $end - $index);
                 $index = $end;
+
                 continue;
             }
 
@@ -271,11 +273,13 @@ class DashboardTemplateTranslator
                 $end = $end === false ? $length : $end + 2;
                 $translated .= substr($script, $index, $end - $index);
                 $index = $end;
+
                 continue;
             }
 
             if ($script[$index] === '`') {
                 $translated .= self::translateTemplateLiteral($script, $index);
+
                 continue;
             }
 
@@ -310,6 +314,7 @@ class DashboardTemplateTranslator
             if ($script[$index] === '\\' && $index + 1 < $length) {
                 $text .= substr($script, $index, 2);
                 $index += 2;
+
                 continue;
             }
 
@@ -325,6 +330,7 @@ class DashboardTemplateTranslator
                 $text = '';
                 $index += 2;
                 $translated .= self::translateJavaScriptCode($script, $index, true);
+
                 continue;
             }
 
@@ -344,6 +350,7 @@ class DashboardTemplateTranslator
         while ($index < $length) {
             if ($script[$index] === '\\') {
                 $index += 2;
+
                 continue;
             }
 

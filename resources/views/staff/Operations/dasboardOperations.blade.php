@@ -62,15 +62,28 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
 
                 @foreach ($trips as $item)
+                    @php($coverImage = $item->images->first(fn ($image) => filled($image->path)))
 
                     <div class="group bg-white rounded-2xl border border-gray-200
                                 shadow-sm hover:shadow-xl hover:-translate-y-1
                                 transition-all duration-300 overflow-hidden">
 
                         <!-- Card Top -->
-                        <div class="bg-gradient-to-r from-blue-600 to-indigo-600 p-6">
+                        <div class="relative isolate overflow-hidden bg-gradient-to-r from-blue-600 to-indigo-600 p-6">
+                            @if ($coverImage)
+                                <div class="absolute inset-0">
+                                    <img
+                                        src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($coverImage->path) }}"
+                                        alt=""
+                                        class="h-full w-full object-cover"
+                                        loading="lazy"
+                                        onerror="this.parentElement.remove()"
+                                    >
+                                    <div class="absolute inset-0 bg-gradient-to-r from-blue-950/85 to-indigo-950/85"></div>
+                                </div>
+                            @endif
 
-                            <div class="flex items-center justify-between">
+                            <div class="relative z-10 flex items-center justify-between">
 
                                 <div class="w-12 h-12 rounded-xl bg-white/20
                                             flex items-center justify-center">
@@ -90,7 +103,7 @@
                                 </div>
 
                                 <span class="text-xs font-semibold
-                                             bg-white/20 text-white
+                                             {{ $coverImage ? 'bg-slate-950/60' : 'bg-white/20' }} text-white
                                              px-3 py-1 rounded-full">
                                     Active
                                 </span>

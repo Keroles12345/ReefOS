@@ -29,7 +29,7 @@ class StaffOperations extends Controller
     public function showOperation()
     {
         $staff = Auth::guard('staff')->user();
-        $trips = StaffRegionAccess::tripQuery($staff)->get();
+        $trips = StaffRegionAccess::tripQuery($staff)->with('images')->get();
 
         return view('staff.Operations.dasboardOperations', compact('trips'));
     }

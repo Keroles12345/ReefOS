@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Support\DashboardTemplateTranslator;
 use Tests\TestCase;
 
 class DashboardLocaleTest extends TestCase
@@ -119,7 +120,7 @@ BLADE;
 
     public function test_client_translations_include_dashboard_messages(): void
     {
-        $translations = \App\Support\DashboardTemplateTranslator::clientTranslations();
+        $translations = DashboardTemplateTranslator::clientTranslations();
 
         $this->assertSame('No results', $translations['لا توجد نتائج']);
         $this->assertSame('Hide sidebar', $translations['إخفاء القائمة الجانبية']);
@@ -144,9 +145,9 @@ BLADE;
         $this->assertStringContainsString('حفظ الشركة', $compiled);
         $this->assertStringContainsString('لا توجد نتائج', $compiled);
         app()->setLocale('en');
-        $this->assertSame('Save company', \App\Support\DashboardTemplateTranslator::translate('حفظ الشركة'));
+        $this->assertSame('Save company', DashboardTemplateTranslator::translate('حفظ الشركة'));
         app()->setLocale('ar');
-        $this->assertSame('حفظ الشركة', \App\Support\DashboardTemplateTranslator::translate('حفظ الشركة'));
+        $this->assertSame('حفظ الشركة', DashboardTemplateTranslator::translate('حفظ الشركة'));
         app()->setLocale('en');
 
         $__env = app('view');
@@ -161,5 +162,29 @@ BLADE;
         $this->assertStringContainsString('No data available:', $rendered);
         $this->assertStringContainsString('${"\u003Cspan\u003ENo results: "}${item.name}</span>', $rendered);
         $this->assertStringContainsString('<li>Regular</li><li>Adjustment</li>', $rendered);
+    }
+
+    public function test_dynamic_checkbox_id_is_not_mixed_with_translated_aria_label(): void
+    {
+        $template = '<span>قيد #{{ $entryId }}</span><input type="checkbox" name="operation_ids[]" value="{{ $operationId }}" aria-label="تحديد العملية {{ $bookingId }}">';
+        $compiled = app('blade.compiler')->compileString($template);
+        $entryId = 24;
+        $operationId = 42;
+        $bookingId = 'BOOKING-42';
+        $originalLocale = app()->getLocale();
+        app()->setLocale('ar');
+
+        try {
+            ob_start();
+            eval('?>'.$compiled);
+            $rendered = ob_get_clean();
+        } finally {
+            app()->setLocale($originalLocale);
+        }
+
+        $this->assertSame(
+            '<span>قيد #24</span><input type="checkbox" name="operation_ids[]" value="42" aria-label="تحديد العملية BOOKING-42">',
+            $rendered,
+        );
     }
 }

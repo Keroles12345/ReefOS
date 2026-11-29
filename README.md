@@ -87,9 +87,18 @@ authoritative schema and constraints.
    php artisan serve
    ```
 
-Trip images are stored on the public disk under `public_html/storage`; no
-storage symlink is required. The Super Admin login is at `/superadmin`. Do not
-run test-data seeders against a production database.
+Trip images are stored on the public disk under
+`storage/app/public/trips/{tenant_id}`. The public disk URL remains
+`/storage/...`, served through the `public_html/storage` symbolic link. Run
+`php artisan storage:link` after deployment to create the link. On existing
+deployments, back up and migrate files from the previous
+`public_html/storage/trips` directory into `storage/app/public/trips`, checking
+same-name files rather than overwriting them, before replacing the old
+directory with the link; this repository does not move or delete existing
+image files automatically.
+
+The Super Admin login is at `/superadmin`. Do not run test-data seeders against
+a production database.
 
 ## Configuration
 

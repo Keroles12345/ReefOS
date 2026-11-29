@@ -129,7 +129,7 @@
                 retryButton.classList.toggle('inline-flex', state === 'error');
             };
 
-            const downloadTicket = async () => {
+            const downloadTicket = () => {
                 if (downloadInProgress) return;
 
                 downloadInProgress = true;
@@ -137,28 +137,13 @@
                 showState('loading');
 
                 try {
-                    const response = await fetch(pdfUrl, {
-                        credentials: 'same-origin',
-                        headers: { 'Accept': 'application/pdf' },
-                    });
-
-                    if (!response.ok) {
-                        throw new Error(`Ticket download failed with status ${response.status}`);
-                    }
-
-                    const ticketFile = await response.blob();
-                    if (ticketFile.size === 0 || (ticketFile.type && !ticketFile.type.includes('pdf'))) {
-                        throw new Error('The ticket response was empty or was not a PDF.');
-                    }
-
-                    const objectUrl = URL.createObjectURL(ticketFile);
                     const link = document.createElement('a');
-                    link.href = objectUrl;
+                    link.href = pdfUrl;
                     link.download = filename;
+                    link.rel = 'noopener';
                     document.body.appendChild(link);
                     link.click();
                     link.remove();
-                    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
 
                     showState('ready');
                     let secondsRemaining = 3;
