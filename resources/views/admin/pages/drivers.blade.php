@@ -3,6 +3,7 @@
 @section('page_title')سائقو السيارات والأتوبيسات@endsection
 @section('content')
 
+<div class="reef-dashboard">
 @if(session('status'))<div class="alert ok">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
 @php($visibleDrivers = request()->boolean('include_archived') ? $drivers : $drivers->where('status', '!=', 'inactive'))
@@ -102,6 +103,7 @@
       <div class="modal-foot"><button class="btn btn-gold" type="submit">حفظ التعديلات</button><button class="btn btn-dark" type="button" onclick="closeDriverModal('edit-driver-modal')">إلغاء</button></div>
     </form>
   </div>
+</div>
 </div>
 @endsection
 

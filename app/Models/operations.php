@@ -85,6 +85,11 @@ class operations extends Model
         return $this->belongsTo(Trips::class, 'id_trip');
     }
 
+    public function customer()
+    {
+        return $this->belongsTo(customers::class, 'customer_id');
+    }
+
     public function currency()
     {
         return $this->belongsTo(Currencies::class, 'id_currency');

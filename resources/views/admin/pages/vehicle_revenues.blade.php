@@ -2,23 +2,31 @@
 @section('title')إيرادات السيارات والأتوبيسات@endsection
 @section('page_title')إيرادات السيارات والأتوبيسات@endsection
 @section('content')
+<div class="reef-dashboard">
 <style>
-  .vehicle-revenue-panel{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:16px;margin-top:16px}
-  .vehicle-revenue-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
-  .vehicle-revenue-filters label{display:grid;gap:6px;font-size:13px;font-weight:600}
-  .vehicle-revenue-input{width:100%;padding:10px 12px;border:1px solid #d7dee8;border-radius:9px;background:#fff;color:#172033}
-  .vehicle-revenue-submit{border:0;border-radius:9px;background:#147d73;color:#fff;padding:11px 16px;font-weight:700;cursor:pointer}
-  .vehicle-revenue-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:18px 0}
-  .vehicle-revenue-card{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:16px}
-  .vehicle-revenue-label{color:#667085;font-size:13px;margin-bottom:8px}
-  .vehicle-revenue-value{font-size:22px;font-weight:700;color:#173b56}
-  .vehicle-revenue-scroll{overflow:auto}
-  .vehicle-revenue-table{width:100%;border-collapse:collapse}
-  .vehicle-revenue-table th,.vehicle-revenue-table td{padding:10px;border-bottom:1px solid #edf0f4;text-align:right;white-space:nowrap}
-  .vehicle-revenue-table th{color:#667085;font-size:12px}
+  .reef-dashboard .vehicle-revenue-panel{background:var(--reef-surface);border:1px solid var(--reef-line);border-radius:16px;padding:16px;margin-top:16px;box-shadow:0 6px 20px rgba(16,36,54,.06)}
+  .reef-dashboard .vehicle-revenue-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;align-items:end}
+  .reef-dashboard .vehicle-revenue-filters label{display:grid;gap:6px;font-size:13px;font-weight:600;color:#45586b}
+  .reef-dashboard .vehicle-revenue-input{width:100%;padding:10px 12px;border:1px solid #d5dee6;border-radius:10px;background:#fff;color:var(--reef-ink)}
+  .reef-dashboard .vehicle-revenue-submit{min-height:40px;border:0;border-radius:10px;background:linear-gradient(100deg,var(--reef-teal),var(--reef-cyan));color:#fff;padding:11px 16px;font-weight:700;cursor:pointer}
+  .reef-dashboard .vehicle-revenue-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;margin:18px 0}
+  .reef-dashboard .vehicle-revenue-card{background:var(--reef-surface);border:1px solid var(--reef-line);border-radius:16px;padding:16px;box-shadow:0 6px 20px rgba(16,36,54,.06)}
+  .reef-dashboard .vehicle-revenue-label{color:var(--reef-muted);font-size:13px;margin-bottom:8px}
+  .reef-dashboard .vehicle-revenue-value{font-size:22px;font-weight:700;color:var(--reef-ink);font-variant-numeric:tabular-nums}
+  .reef-dashboard .vehicle-revenue-scroll{max-width:100%;overflow-x:auto;border-radius:0 0 15px 15px}
+  .reef-dashboard .vehicle-revenue-table{width:100%;border-collapse:collapse;color:var(--reef-ink)}
+  .reef-dashboard .vehicle-revenue-table th,.reef-dashboard .vehicle-revenue-table td{padding:10px;border-bottom:1px solid var(--reef-line);text-align:start;white-space:nowrap}
+  .reef-dashboard .vehicle-revenue-table th{background:#f1f5f8;color:#526579;font-size:12px}
+  .reef-dashboard :is(.vehicle-revenue-input,.vehicle-revenue-submit):focus-visible{outline:3px solid rgba(8,168,183,.32);outline-offset:2px}
 </style>
 
-<p class="hint">إيرادات السيارات والأتوبيسات محسوبة من الجانب الدائن لحساب إيراد كل مركبة في القيود المرحلة. التحصيل النقدي أو المبالغ الموجودة بعهدة الموظفين تظهر في حساباتها المنفصلة، وليست إيرادًا للصندوق.</p>
+<header class="reef-page-intro">
+  <div>
+    <p class="reef-page-eyebrow">تقارير الإيرادات</p>
+    <h2>إيرادات السيارات والأتوبيسات</h2>
+    <p class="reef-page-description">إيرادات السيارات والأتوبيسات محسوبة من الجانب الدائن لحساب إيراد كل مركبة في القيود المرحلة. التحصيل النقدي أو المبالغ الموجودة بعهدة الموظفين تظهر في حساباتها المنفصلة، وليست إيرادًا للصندوق.</p>
+  </div>
+</header>
 
 <div class="vehicle-revenue-panel">
   <form class="vehicle-revenue-filters" method="GET" action="{{ route('vehicle-revenues.index') }}">
@@ -148,4 +156,5 @@
     </div>
   </div>
 @endif
+</div>
 @endsection

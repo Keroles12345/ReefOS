@@ -3,6 +3,15 @@
 @section('page_title')لوحة التحكم@endsection
 @section('content')
 
+<div class="reef-dashboard">
+<section class="reef-page-intro">
+  <div>
+    <p class="reef-page-eyebrow">{{ __('ReefOS') }}</p>
+    <h2>{{ __('لوحة التحكم') }}</h2>
+    <p class="reef-page-description">{{ __('ملخص النشاط المحاسبي وإجراءات العمل والتقارير الحالية.') }}</p>
+  </div>
+</section>
+
 <div class="quick-actions">
   @systemPermission('journal', 'create')
   <a href="/journal" class="btn btn-gold">➕ {{ __('قيد يومية جديد') }}</a>
@@ -82,6 +91,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

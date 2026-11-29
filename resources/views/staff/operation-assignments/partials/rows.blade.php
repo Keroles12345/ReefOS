@@ -11,8 +11,23 @@
                 <span class="text-xs text-slate-400">—</span>
             @endif
         </td>
-        <td class="whitespace-nowrap px-5 py-4"><span class="font-semibold text-slate-900">{{ $assignment->booking_id }}</span><span class="mt-1 block text-xs text-slate-500">Trip {{ \Illuminate\Support\Carbon::parse($assignment->trip_date)->format('M j, Y') }} · {{ $assignment->time_pickup ?: $assignment->trip_time }}</span></td>
-        <td class="px-5 py-4"><span class="rounded-full px-2.5 py-1 text-xs font-semibold {{ $assignment->type === 'boat' ? 'bg-sky-50 text-sky-700' : 'bg-violet-50 text-violet-700' }}">{{ ucfirst($assignment->type) }}</span><span class="ml-2 font-medium text-slate-800">{{ $resourceNames[$assignment->type . ':' . $assignment->resource_id] ?? 'Resource #' . $assignment->resource_id }}</span>
+        <td class="px-5 py-4">
+            <div class="min-w-[230px] max-w-sm">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="rounded-md bg-slate-100 px-2 py-1 text-xs font-bold tabular-nums text-slate-700">#{{ $assignment->booking_id }}</span>
+                    @if($assignment->operation?->trip?->name)
+                        <span class="rounded-full bg-cyan-50 px-2.5 py-1 text-[11px] font-bold text-cyan-800 ring-1 ring-cyan-100">{{ $assignment->operation->trip->name }}</span>
+                    @endif
+                </div>
+                <div class="mt-2.5 space-y-1.5 text-xs text-slate-600">
+                    <p class="flex gap-1.5"><span class="shrink-0 font-semibold text-slate-500">Guest:</span><span class="font-semibold text-slate-800">{{ $assignment->operation?->customer?->name ?? 'Customer not recorded' }}</span></p>
+                    <p class="flex gap-1.5"><span class="shrink-0 font-semibold text-slate-500">Hotel:</span><span>{{ $assignment->operation?->tripHotel?->hotel?->name ?? 'Hotel not recorded' }}</span></p>
+                    <p class="text-slate-500">{{ \Illuminate\Support\Carbon::parse($assignment->trip_date)->format('M j, Y') }} · Pickup {{ $assignment->time_pickup ?: ($assignment->trip_time ?: '—') }}</p>
+                    <p class="font-medium text-slate-700">{{ (int) ($assignment->operation?->adults ?? 0) }} adults · {{ (int) ($assignment->operation?->children ?? 0) }} children · {{ (int) ($assignment->operation?->infants ?? 0) }} infants</p>
+                </div>
+            </div>
+        </td>
+        <td class="px-5 py-4"><span class="rounded-full px-2.5 py-1 text-xs font-semibold {{ $assignment->type === 'boat' ? 'bg-cyan-50 text-cyan-800' : 'bg-violet-50 text-violet-700' }}">{{ ucfirst($assignment->type) }}</span><span class="ms-2 font-medium text-slate-800">{{ $resourceNames[$assignment->type . ':' . $assignment->resource_id] ?? 'Resource #' . $assignment->resource_id }}</span>
             @if($isExternalOperation)<span class="mt-2 block w-fit rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">مركب خارجي</span>@endif
         </td>
         <td class="px-5 py-4 text-slate-700">{{ $driverNames[$assignment->type][$assignment->driver_id] ?? 'Not assigned' }}</td>

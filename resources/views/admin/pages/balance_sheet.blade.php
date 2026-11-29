@@ -3,6 +3,15 @@
 @section('page_title')المركز المالي@endsection
 @section('content')
 
+<div class="reef-dashboard">
+  <header class="reef-page-intro">
+    <div>
+      <p class="reef-page-eyebrow">التقارير المالية</p>
+      <h2>المركز المالي</h2>
+      <p class="reef-page-description">اعرض الموجودات والالتزامات وحقوق الملكية حسب الفترة والمنطقة، مع إمكانية تصدير التقرير.</p>
+    </div>
+  </header>
+
 <div class="panel">
   <div class="filters">
     <div class="field"><label>من تاريخ</label><input type="date" id="flt-from"></div>
@@ -20,6 +29,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

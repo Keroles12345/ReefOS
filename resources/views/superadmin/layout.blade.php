@@ -7,6 +7,7 @@
     <link rel="icon" type="image/png" sizes="64x64" href="{{ asset('images/reefos-icon.png') }}">
     <title>{{ __(trim($__env->yieldContent('title', 'لوحة سوبر فايزر'))) }}</title>
     <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/dashboard-theme.css') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">

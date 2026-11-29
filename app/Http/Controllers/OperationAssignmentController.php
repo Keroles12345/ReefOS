@@ -35,6 +35,7 @@ class OperationAssignmentController extends Controller
                 'operations.accounting_entry_id',
                 'operations.status as operation_status',
             )
+            ->with(['operation.trip', 'operation.customer', 'operation.tripHotel.hotel'])
             ->join('operations', 'operations.id', '=', 'operation_assignments.operation_id')
             ->whereIn(
                 'operations.id',

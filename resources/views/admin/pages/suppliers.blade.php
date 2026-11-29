@@ -3,6 +3,7 @@
 @section('page_title')إدارة الموردين@endsection
 @section('content')
 
+<div class="reef-dashboard">
 @if(session('status'))<div class="alert ok">{{ session('status') }}</div>@endif
 
 <div class="panel">
@@ -131,6 +132,7 @@
   </div>
 </div>
 @endsystemPermission
+</div>
 @endsection
 
 @section('scripts')

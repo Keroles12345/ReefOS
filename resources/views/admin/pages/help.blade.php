@@ -2,10 +2,20 @@
 @section('title')دليل الاستخدام@endsection
 @section('page_title')دليل الاستخدام@endsection
 @section('content')
+<div class="reef-dashboard">
+<section class="reef-page-intro">
+  <div>
+    <p class="reef-page-eyebrow">{{ __('ReefOS') }}</p>
+    <h2>{{ __('دليل الاستخدام') }}</h2>
+    <p class="reef-page-description">{{ __('دليل مبسّط لأساسيات العمل والتقارير والاستيراد والنسخ الاحتياطية.') }}</p>
+  </div>
+  <div class="reef-page-actions">
+    <button class="btn btn-gold btn-sm" onclick="window.print()">🖨️ طباعة الدليل</button>
+  </div>
+</section>
 <div class="panel">
   <div class="panel-head">
     <h3>📘 دليل استخدام النظام — مكتب إدارة الميزانية</h3>
-    <button class="btn btn-gold btn-sm" onclick="window.print()">🖨️ طباعة الدليل</button>
   </div>
   <div class="panel-body help-body">
     <style>
@@ -19,6 +29,7 @@
       .help-warn { background: rgba(248,113,113,.07); border: 1px solid rgba(248,113,113,.3); border-radius: 10px; padding: 12px 16px; margin: 12px 0; font-size: 13.5px; }
       @media print {
         .sidebar, .topbar, .footer-note, .panel-head .btn { display: none !important; }
+        .reef-dashboard .reef-page-intro { display: none !important; }
         body { background: #fff !important; }
         .help-body p, .help-body li, .help-body td, .help-body th { color: #000 !important; }
         .panel { border: none; }
@@ -128,5 +139,6 @@
 
     <p style="text-align:center;margin-top:26px;color:var(--muted)">© جميع الحقوق محفوظة — <b style="color:var(--gold)">محاسب / أحمد عبدالله</b></p>
   </div>
+</div>
 </div>
 @endsection

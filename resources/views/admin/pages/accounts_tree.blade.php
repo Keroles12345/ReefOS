@@ -3,6 +3,7 @@
 @section('page_title')شجرة الحسابات@endsection
 @section('content')
 
+<div class="reef-dashboard">
 <div class="panel">
   <div class="panel-head">
     <h3>🌳 هيكل الحسابات</h3>
@@ -18,6 +19,7 @@
   <div class="tree-container" id="tree"></div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

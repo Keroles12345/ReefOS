@@ -5,16 +5,17 @@
 
 @section('body')
     <style>
-        :root{color-scheme:light;--ink:#172b4d;--muted:#66758b;--line:#e7edf5;--blue:#245ca6;--surface:#fff}
-        .tenant-page{max-width:none;margin:0;padding:0 0 24px}
-        .tenant-header{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:24px;background:linear-gradient(118deg,#142746 0%,#1b4779 58%,#2866a7 100%);color:#fff;border-radius:22px;padding:32px 36px;box-shadow:0 18px 42px #17365b24}
-        .tenant-header:after{content:"";position:absolute;width:330px;height:330px;border:1px solid #ffffff18;border-radius:50%;left:10%;top:-210px;box-shadow:0 0 0 42px #ffffff08,0 0 0 84px #ffffff06;pointer-events:none}
-        .tenant-header-copy,.tenant-header-actions{position:relative;z-index:1}
-        .tenant-eyebrow{display:flex;align-items:center;gap:8px;margin-bottom:10px;color:#c5d9f3;font-size:12px;font-weight:750;letter-spacing:.04em}
-        .tenant-eyebrow:before{content:"";width:8px;height:8px;border-radius:50%;background:#79d7ad;box-shadow:0 0 0 4px #79d7ad22}
-        .tenant-header h1{margin:0;font-size:clamp(23px,3vw,32px);letter-spacing:-.03em}
-        .tenant-header p{max-width:650px;margin:9px 0 0;color:#d2e0f2;font-size:14px;line-height:1.8}
-        .tenant-header-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+
+        .reef-dashboard .tenant-page{color-scheme:light;--ink:#172b4d;--muted:#66758b;--line:#e7edf5;--blue:#245ca6;--surface:#fff}
+        .reef-dashboard .tenant-page{max-width:none;margin:0;padding:0 0 24px}
+        .reef-dashboard .tenant-header{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:24px;background:linear-gradient(118deg,#142746 0%,#1b4779 58%,#2866a7 100%);color:#fff;border-radius:22px;padding:32px 36px;box-shadow:0 18px 42px #17365b24}
+        .reef-dashboard .tenant-header:after{content:"";position:absolute;width:330px;height:330px;border:1px solid #ffffff18;border-radius:50%;left:10%;top:-210px;box-shadow:0 0 0 42px #ffffff08,0 0 0 84px #ffffff06;pointer-events:none}
+        .reef-dashboard .tenant-header-copy,.reef-dashboard .tenant-header-actions{position:relative;z-index:1}
+        .reef-dashboard .tenant-eyebrow{display:flex;align-items:center;gap:8px;margin-bottom:10px;color:#c5d9f3;font-size:12px;font-weight:750;letter-spacing:.04em}
+        .reef-dashboard .tenant-eyebrow:before{content:"";width:8px;height:8px;border-radius:50%;background:#79d7ad;box-shadow:0 0 0 4px #79d7ad22}
+        .reef-dashboard .tenant-header h1{margin:0;font-size:clamp(23px,3vw,32px);letter-spacing:-.03em}
+        .reef-dashboard .tenant-header p{max-width:650px;margin:9px 0 0;color:#d2e0f2;font-size:14px;line-height:1.8}
+        .reef-dashboard .tenant-header-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
         .tenant-header-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 15px;border:1px solid #ffffff35;border-radius:10px;background:#ffffff12;color:#fff;text-decoration:none;font:inherit;font-size:13px;font-weight:750;transition:background .18s,transform .18s}
         .tenant-header-actions a.primary{border-color:#fff;background:#fff;color:#173c6a}
         .tenant-header-actions a:hover{background:#ffffff25;transform:translateY(-1px)}
@@ -225,17 +226,18 @@
         @media(max-width:850px){.tenant-header{align-items:flex-start;padding:26px}.tenant-header-actions{justify-content:flex-start}.tenant-stats{grid-template-columns:repeat(3,minmax(120px,1fr))}}
         @media(max-width:600px){.tenant-header{display:grid;gap:20px;padding:21px;border-radius:17px}.tenant-header p{font-size:13px}.tenant-header-actions a{flex:1}.tenant-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.tenant-stat{min-height:102px;padding:14px}.tenant-stat strong{font-size:25px}.tenant-card{padding:16px}.tenant-overview{gap:11px}.recent-user{grid-template-columns:minmax(0,1fr) auto;gap:8px}.recent-user-company{display:none}.company-permissions-grid{grid-template-columns:1fr}.company-permissions-head{padding:13px}.company-permissions-summary{padding:12px 13px}.company-form{grid-template-columns:repeat(2,minmax(0,1fr))}.company-form .company-save{align-items:flex-start;flex-direction:column}.user-edit-form{min-width:290px}.tenant-filter select{min-width:190px}}
     </style>
+<div class="reef-dashboard">
 <main class="tenant-page">
     @php
         $roleLabels = ['admin' => __('مدير الشركة'), 'staff' => __('موظف'), 'accountant' => __('محاسب'), 'viewer' => __('مشاهد'), 'account_user' => __('مستخدم حسابات'), 'supervisor' => __('مشرف'), 'customer' => __('عميل')];
     @endphp
-    <header class="tenant-header">
+    <header class="tenant-header reef-page-intro">
         <div class="tenant-header-copy">
-            <div class="tenant-eyebrow">{{ __('إدارة المنصة') }}</div>
+            <div class="tenant-eyebrow reef-page-eyebrow">{{ __('إدارة المنصة') }}</div>
             <h1>{{ __(['dashboard' => 'مرحباً بك في لوحة سوبر فايزر', 'companies' => 'إدارة الشركات', 'company-apis' => 'واجهات API الشركات', 'create-company' => 'إضافة شركة جديدة', 'create-user' => 'إضافة مستخدم لشركة', 'users' => 'إدارة المستخدمين'][$page] ?? 'لوحة سوبر فايزر') }}</h1>
-            <p>{{ __(['dashboard' => 'نظرة عامة على الشركات والمستخدمين وحالة الحسابات.', 'companies' => 'عرض بيانات الشركات وتحديثها وإدارة حالتها.', 'company-apis' => 'إدارة مفتاح API الخاص بكل شركة واستعراض واجهات الموقع المتاحة.', 'create-company' => 'أضف شركة جديدة إلى المنصة.', 'create-user' => 'أنشئ حساباً واربطه بإحدى الشركات النشطة.', 'users' => 'عرض حسابات المستخدمين وتعديل بياناتها وحالتها.'][$page] ?? '') }}</p>
+            <p class="reef-page-description">{{ __(['dashboard' => 'نظرة عامة على الشركات والمستخدمين وحالة الحسابات.', 'companies' => 'عرض بيانات الشركات وتحديثها وإدارة حالتها.', 'company-apis' => 'إدارة مفتاح API الخاص بكل شركة واستعراض واجهات الموقع المتاحة.', 'create-company' => 'أضف شركة جديدة إلى المنصة.', 'create-user' => 'أنشئ حساباً واربطه بإحدى الشركات النشطة.', 'users' => 'عرض حسابات المستخدمين وتعديل بياناتها وحالتها.'][$page] ?? '') }}</p>
         </div>
-        <div class="tenant-header-actions">
+        <div class="tenant-header-actions reef-page-actions">
             @if($page === 'dashboard' || $page === 'companies')
                 <a class="primary" href="{{ route('superadmin.tenants.create') }}">＋ {{ __('إضافة شركة') }}</a>
             @endif
@@ -695,6 +697,7 @@
     </section>
     @endif
 </main>
+</div>
 @endsection
 
 @section('scripts')

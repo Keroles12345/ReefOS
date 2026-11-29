@@ -3,6 +3,7 @@
 @section('page_title')الخدمات الإضافية@endsection
 @section('content')
 
+<div class="reef-dashboard">
 @if(session('status'))<div class="alert ok">{{ session('status') }}</div>@endif
 
 <div class="panel">
@@ -86,6 +87,7 @@
       <div class="modal-foot"><button class="btn btn-gold" type="submit">حفظ التعديلات</button><button class="btn btn-dark" type="button" onclick="closeExtraModal('edit-extra-modal')">إلغاء</button></div>
     </form>
   </div>
+</div>
 </div>
 @endsection
 

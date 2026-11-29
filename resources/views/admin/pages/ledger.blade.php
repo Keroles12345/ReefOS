@@ -3,6 +3,15 @@
 @section('page_title')الأستاذ العام@endsection
 @section('content')
 
+<div class="reef-dashboard">
+  <header class="reef-page-intro">
+    <div>
+      <p class="reef-page-eyebrow">التقارير المالية</p>
+      <h2>الأستاذ العام</h2>
+      <p class="reef-page-description">اختر حسابًا وفترة لمراجعة تفاصيل الحركات والأرصدة، أو صدّر الكشف إلى Excel.</p>
+    </div>
+  </header>
+
 <div class="panel">
   <div class="filters">
     <div class="field"><label>الحساب *</label>
@@ -20,6 +29,7 @@
   <div id="result"></div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

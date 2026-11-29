@@ -2,27 +2,35 @@
 @section('title')عهد الموظفين@endsection
 @section('page_title')عهد الموظفين@endsection
 @section('content')
+<div class="reef-dashboard">
 <style>
-  .custody-select,.custody-input{width:100%;padding:10px 12px;border:1px solid #d7dee8;border-radius:9px;background:#fff;color:#172033}
-  .custody-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;margin:18px 0}
-  .custody-card,.custody-panel{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:16px}
-  .custody-label{color:#667085;font-size:13px;margin-bottom:8px}
-  .custody-value{font-size:22px;font-weight:700;color:#173b56}
-  .custody-panel{margin-top:18px}
-  .custody-panel h3{margin:0 0 14px}
-  .custody-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
-  .custody-form label{display:grid;gap:6px;font-size:13px;font-weight:600}
-  .custody-submit{border:0;border-radius:9px;background:#147d73;color:#fff;padding:11px 16px;font-weight:700;cursor:pointer}
-  .custody-table{width:100%;border-collapse:collapse}
-  .custody-table th,.custody-table td{padding:10px;border-bottom:1px solid #edf0f4;text-align:right;white-space:nowrap}
-  .custody-table th{color:#667085;font-size:12px}
-  .custody-scroll{overflow:auto}
-  .custody-alert{padding:12px 14px;border-radius:9px;margin:12px 0}
-  .custody-error{background:#fff1f0;color:#a61b1b}
-  .custody-success{background:#eaf8f0;color:#176b3a}
+  .reef-dashboard .custody-select,.reef-dashboard .custody-input{width:100%;padding:10px 12px;border:1px solid #d5dee6;border-radius:10px;background:#fff;color:var(--reef-ink)}
+  .reef-dashboard .custody-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:14px;margin:18px 0}
+  .reef-dashboard .custody-card,.reef-dashboard .custody-panel{background:var(--reef-surface);border:1px solid var(--reef-line);border-radius:16px;padding:16px;box-shadow:0 6px 20px rgba(16,36,54,.06)}
+  .reef-dashboard .custody-label{color:var(--reef-muted);font-size:13px;margin-bottom:8px}
+  .reef-dashboard .custody-value{font-size:22px;font-weight:700;color:var(--reef-ink);font-variant-numeric:tabular-nums}
+  .reef-dashboard .custody-panel{margin-top:18px}
+  .reef-dashboard .custody-panel h3{margin:0 0 14px}
+  .reef-dashboard .custody-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;align-items:end}
+  .reef-dashboard .custody-form label{display:grid;gap:6px;font-size:13px;font-weight:600}
+  .reef-dashboard .custody-submit{border:0;border-radius:10px;background:linear-gradient(100deg,var(--reef-teal),var(--reef-cyan));color:#fff;padding:11px 16px;font-weight:700;cursor:pointer}
+  .reef-dashboard .custody-table{width:100%;border-collapse:collapse;color:var(--reef-ink)}
+  .reef-dashboard .custody-table th,.reef-dashboard .custody-table td{padding:10px;border-bottom:1px solid var(--reef-line);text-align:start;white-space:nowrap}
+  .reef-dashboard .custody-table th{background:#f1f5f8;color:#526579;font-size:12px}
+  .reef-dashboard .custody-scroll{max-width:100%;overflow-x:auto;border-radius:0 0 15px 15px}
+  .reef-dashboard .custody-alert{padding:12px 14px;border-radius:10px;margin:12px 0}
+  .reef-dashboard .custody-error{background:#fef2f2;color:#a61b1b}
+  .reef-dashboard .custody-success{background:#f0fdf4;color:#176b3a}
+  .reef-dashboard :is(.custody-select,.custody-input):focus-visible,.reef-dashboard .custody-submit:focus-visible{outline:3px solid rgba(8,168,183,.32);outline-offset:2px}
 </style>
 
-<p class="hint">تابع مبيعات كل موظف والمبالغ المحصلة في عهدته، وسجّل ما يستلمه المحاسب في الصندوق.</p>
+<header class="reef-page-intro">
+  <div>
+    <p class="reef-page-eyebrow">المتابعة المالية</p>
+    <h2>عهد الموظفين</h2>
+    <p class="reef-page-description">تابع مبيعات كل موظف والمبالغ المحصلة في عهدته، وسجّل ما يستلمه المحاسب في الصندوق.</p>
+  </div>
+</header>
 @if(session('status'))<div class="custody-alert custody-success">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="custody-alert custody-error"><ul style="margin:0;padding-right:20px">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
@@ -114,4 +122,5 @@
     </table></div>
   </div>
 @endif
+</div>
 @endsection

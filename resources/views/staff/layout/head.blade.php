@@ -6,6 +6,7 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="{{ asset('css/dashboard-theme.css') }}">
 @vite(['resources/css/app.css', 'resources/js/app.js'])
 @if (request()->routeIs('dashboard'))
     <link rel="stylesheet" href="{{ asset('css/style.css') }}">

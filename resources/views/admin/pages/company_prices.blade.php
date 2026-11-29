@@ -3,6 +3,7 @@
 @section('page_title')أسعار الشركات@endsection
 @section('content')
 
+<div class="reef-dashboard">
 @if(session('status'))<div class="alert ok">{{ session('status') }}</div>@endif
 
 <div class="panel">
@@ -86,6 +87,7 @@
       </div>
     </form>
   </div>
+</div>
 </div>
 @endsection
 

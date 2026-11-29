@@ -3,6 +3,7 @@
 @section('page_title')صفحة الأدمن - المراكب@endsection
 @section('content')
 
+<div class="reef-dashboard">
 @if(session('status'))<div class="alert ok">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
 
@@ -128,6 +129,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 @section('scripts')
 <script>

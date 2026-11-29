@@ -4,7 +4,16 @@
 @section('page-title', 'لوحة الموظف')
 
 @section('body')
-    <div class="quick-actions">
+    <div class="reef-dashboard">
+    <header class="reef-page-intro">
+        <div>
+            <p class="reef-page-eyebrow">{{ __('ملخص العمل') }}</p>
+            <h1>{{ __('لوحة الموظف') }}</h1>
+            <p class="reef-page-description">{{ __('نظرة عامة على الحجوزات والمناطق المرتبطة بحسابك.') }}</p>
+        </div>
+    </header>
+
+    <div class="quick-actions reef-page-actions">
         @systemPermission('daily_operations', 'view')
         <a href="{{ route('daily-ops.index') }}" class="btn btn-teal">📋 {{ __('العمليات اليومية') }}</a>
         @endsystemPermission
@@ -87,8 +96,9 @@
     @endif
 
     <style>
-        .staff-dashboard-grid{grid-template-columns:minmax(240px,.7fr) minmax(0,1.3fr)}
-        .staff-region-list{display:flex;flex-wrap:wrap;gap:8px}
-        @media(max-width:900px){.staff-dashboard-grid{grid-template-columns:1fr}}
+        .reef-dashboard .staff-dashboard-grid{grid-template-columns:minmax(240px,.7fr) minmax(0,1.3fr)}
+        .reef-dashboard .staff-region-list{display:flex;flex-wrap:wrap;gap:8px}
+        @media(max-width:900px){.reef-dashboard .staff-dashboard-grid{grid-template-columns:1fr}}
     </style>
+    </div>
 @endsection

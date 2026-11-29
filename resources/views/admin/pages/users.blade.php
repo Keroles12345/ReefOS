@@ -49,6 +49,15 @@
   @media(max-width:760px){.users-page{gap:13px}.users-hero{align-items:flex-start;padding:18px;flex-direction:column}.users-hero h3{font-size:19px}.users-create{width:100%}.users-stats{grid-template-columns:1fr;gap:9px}.users-stat{min-height:68px;padding:11px 14px}.users-panel-head{align-items:stretch;flex-direction:column}.users-search{width:100%}.users-table-wrap{max-height:none}.users-result-count{padding-inline:14px}}
 </style>
 
+<div class="reef-dashboard">
+<section class="reef-page-intro">
+  <div>
+    <p class="reef-page-eyebrow">{{ __('ReefOS') }}</p>
+    <h2>{{ __('إدارة المستخدمين') }}</h2>
+    <p class="reef-page-description">{{ __('إدارة حسابات الفريق وصلاحياتهم ومناطق عملهم من مكان واحد.') }}</p>
+  </div>
+</section>
+
 <div class="users-page">
   <section class="users-hero">
     <div class="users-hero-copy">
@@ -275,6 +284,7 @@
 </div>
 @endsystemPermission
 
+</div>
 @endsection
 
 @section('scripts')

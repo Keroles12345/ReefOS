@@ -3,6 +3,7 @@
 @section('page_title')سائقو المراكب@endsection
 @section('content')
 
+<div class="reef-dashboard">
 @if(session('status'))<div class="alert ok">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
 @php($visibleBoatDrivers = request()->boolean('include_archived') ? $boatDrivers : $boatDrivers->where('is_active', true))
@@ -87,6 +88,7 @@
       <div class="modal-foot"><button class="btn btn-gold" type="submit">حفظ التعديلات</button><button class="btn btn-dark" type="button" onclick="closeBoatDriverModal('edit-boat-driver-modal')">إلغاء</button></div>
     </form>
   </div>
+</div>
 </div>
 @endsection
 

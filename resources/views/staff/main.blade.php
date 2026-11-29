@@ -5,6 +5,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+    @stack('styles')
     <style>
         .staff-layout{display:flex;min-height:100vh}
         .staff-layout:not(.staff-dashboard-layout){background:#f5f7fa;color:#1f2937}

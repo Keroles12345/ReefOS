@@ -1,9 +1,18 @@
 @extends('staff.main')
 
 @section('body')
+<div class="reef-dashboard">
 <div class="mx-auto max-w-4xl py-6">
-    <a href="{{ route('operation-assignments.index') }}" class="text-sm font-medium text-teal-700 hover:text-teal-900">← Back to assignments</a>
-    <div class="mb-6 mt-4"><p class="text-sm font-semibold uppercase tracking-wider text-teal-700">Operations</p><h1 class="mt-1 text-2xl font-bold text-slate-900">{{ $assignment->exists ? 'Edit assignment' : 'Create assignment' }}</h1><p class="mt-1 text-sm text-slate-500">Choose the operation, resource, driver and date for this assignment.</p></div>
+    <header class="reef-page-intro mb-6 mt-4">
+        <div>
+            <p class="reef-page-eyebrow">Operations</p>
+            <h1>{{ $assignment->exists ? 'Edit assignment' : 'Create assignment' }}</h1>
+            <p class="reef-page-description">Choose the operation, resource, driver and date for this assignment.</p>
+        </div>
+        <div class="reef-page-actions">
+            <a href="{{ route('operation-assignments.index') }}" class="text-sm font-medium text-teal-700 hover:text-teal-900">← Back to assignments</a>
+        </div>
+    </header>
     @if($errors->any())<div class="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"><p class="font-semibold">Please review the highlighted information.</p><ul class="mt-2 list-inside list-disc">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <form method="POST" action="{{ $assignment->exists ? route('operation-assignments.update', $assignment) : route('operation-assignments.store') }}" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         @csrf @if($assignment->exists) @method('PUT') @endif
@@ -56,4 +65,5 @@
     fillDrivers();
 })();
 </script>
+</div>
 @endsection

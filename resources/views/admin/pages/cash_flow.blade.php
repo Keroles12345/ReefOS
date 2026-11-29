@@ -3,6 +3,15 @@
 @section('page_title')التدفقات النقدية@endsection
 @section('content')
 
+<div class="reef-dashboard">
+  <header class="reef-page-intro">
+    <div>
+      <p class="reef-page-eyebrow">التقارير المالية</p>
+      <h2>التدفقات النقدية</h2>
+      <p class="reef-page-description">راجع الأرصدة الافتتاحية والتدفقات الداخلة والخارجة حسب الفترة والمنطقة.</p>
+    </div>
+  </header>
+
 <div class="panel">
   <div class="filters">
     <div class="field"><label>من تاريخ</label><input type="date" id="flt-from"></div>
@@ -20,6 +29,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

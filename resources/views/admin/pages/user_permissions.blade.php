@@ -36,8 +36,16 @@
   @media(max-width:600px){.permissions-tools{grid-template-columns:1fr}.permissions-grid{grid-template-columns:1fr;padding:14px}.permissions-user-form{padding:14px}}
 </style>
 
+<div class="reef-dashboard">
+  <section class="reef-page-intro">
+    <div>
+      <p class="reef-page-eyebrow">{{ __('ReefOS') }}</p>
+      <h2>{{ __('صلاحيات المستخدمين') }}</h2>
+      <p class="reef-page-description">يمكنك منح الموظف الصلاحيات التي اعتمدها لك السوبر أدمن فقط. أي صلاحية يسحبها السوبر أدمن تتوقف عن العمل للموظفين.</p>
+    </div>
+  </section>
+
 <div class="permissions-page">
-  <p class="permissions-intro">يمكنك منح الموظف الصلاحيات التي اعتمدها لك السوبر أدمن فقط. أي صلاحية يسحبها السوبر أدمن تتوقف عن العمل للموظفين.</p>
 
   @if(session('success'))<div class="permissions-alert success">{{ session('success') }}</div>@endif
   @if($errors->any())
@@ -102,6 +110,7 @@
     </section>
   @endif
 </div>
+  </div>
 
 @if($selectedUser)
 <script>

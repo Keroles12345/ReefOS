@@ -3,6 +3,15 @@
 @section('page_title')الموازنة التقديرية — Budget vs Actual@endsection
 @section('content')
 
+<div class="reef-dashboard">
+  <header class="reef-page-intro">
+    <div>
+      <p class="reef-page-eyebrow">التخطيط المالي</p>
+      <h2>الموازنة التقديرية</h2>
+      <p class="reef-page-description">قارن الميزانيات المعتمدة بالقيم المنفذة، وراجع نسب التنفيذ حسب الفترة والمنطقة ونوع الحساب.</p>
+    </div>
+  </header>
+
 <div class="panel">
   <div class="panel-head">
     <h3>📊 تقرير الموازنة التقديرية</h3>
@@ -102,6 +111,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

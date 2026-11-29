@@ -5,29 +5,38 @@
 
 @section('body')
     <style>
-        .system-permissions{display:grid;gap:18px}
-        .system-permissions-card{padding:22px;border:1px solid #e7edf5;border-radius:16px;background:#fff;box-shadow:0 6px 20px #142c4b08}
-        .system-permissions-card h2{margin:0 0 7px;color:#1b3558;font-size:18px}
-        .system-permissions-note{margin:0;color:#66758b;font-size:13px;line-height:1.7}
-        .system-permissions-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:18px}
-        .system-permissions-selectors label{display:grid;gap:7px;color:#45546a;font-size:13px;font-weight:700}
-        .system-permissions-selectors select{width:100%;min-height:42px;padding:9px 11px;border:1px solid #d5deea;border-radius:9px;background:#fff;color:#172033;font:inherit}
-        .system-permissions-alert{padding:13px 16px;border:1px solid #b7ebc9;border-radius:10px;background:#ecfdf3;color:#067647}
-        .system-permissions-error{padding:13px 16px;border:1px solid #fee4e2;border-radius:10px;background:#fff1f0;color:#b42318}
-        .system-permissions-table{width:100%;border-collapse:collapse;margin-top:18px}
-        .system-permissions-table th,.system-permissions-table td{padding:12px 10px;border-bottom:1px solid #edf1f6;text-align:center}
-        .system-permissions-table th:first-child,.system-permissions-table td:first-child{text-align:right}
-        [dir="ltr"] .system-permissions-table th:first-child,[dir="ltr"] .system-permissions-table td:first-child{text-align:left}
-        .system-permissions-table th{color:#66758b;font-size:12px}
-        .system-permissions-table td:first-child{color:#263a58;font-size:13px;font-weight:700}
-        .system-permissions-table input{width:17px;height:17px;accent-color:#245ca6}
-        .system-permissions-row-select{display:flex;align-items:center;justify-content:flex-start;gap:9px}
-        .system-permissions-row-select label,.system-permissions-all-select{display:inline-flex;align-items:center;gap:7px;color:#45546a;font-size:12px;font-weight:700;white-space:nowrap}
-        .system-permissions-submit{display:flex;justify-content:flex-start;gap:10px;margin-top:18px}
-        .system-permissions-submit button{min-height:40px;padding:9px 17px;border:0;border-radius:9px;background:#245ca6;color:#fff;font:inherit;font-weight:750;cursor:pointer}
-        .system-permissions-empty{padding:28px 12px;color:#66758b;text-align:center}
-        @media(max-width:600px){.system-permissions-card{padding:15px;overflow-x:auto}.system-permissions-table{min-width:520px}}
+        .reef-dashboard .system-permissions{display:grid;gap:18px}
+        .reef-dashboard .system-permissions-card{padding:22px;border:1px solid #e7edf5;border-radius:16px;background:#fff;box-shadow:0 6px 20px #142c4b08}
+        .reef-dashboard .system-permissions-card h2{margin:0 0 7px;color:#1b3558;font-size:18px}
+        .reef-dashboard .system-permissions-note{margin:0;color:#66758b;font-size:13px;line-height:1.7}
+        .reef-dashboard .system-permissions-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:18px}
+        .reef-dashboard .system-permissions-selectors label{display:grid;gap:7px;color:#45546a;font-size:13px;font-weight:700}
+        .reef-dashboard .system-permissions-selectors select{width:100%;min-height:42px;padding:9px 11px;border:1px solid #d5deea;border-radius:9px;background:#fff;color:#172033;font:inherit}
+        .reef-dashboard .system-permissions-alert{padding:13px 16px;border:1px solid #b7ebc9;border-radius:10px;background:#ecfdf3;color:#067647}
+        .reef-dashboard .system-permissions-error{padding:13px 16px;border:1px solid #fee4e2;border-radius:10px;background:#fff1f0;color:#b42318}
+        .reef-dashboard .system-permissions-table{width:100%;border-collapse:collapse;margin-top:18px}
+        .reef-dashboard .system-permissions-table th,.reef-dashboard .system-permissions-table td{padding:12px 10px;border-bottom:1px solid #edf1f6;text-align:center}
+        .reef-dashboard .system-permissions-table th:first-child,.reef-dashboard .system-permissions-table td:first-child{text-align:right}
+        .reef-dashboard:dir(ltr) .system-permissions-table th:first-child,.reef-dashboard:dir(ltr) .system-permissions-table td:first-child{text-align:left}
+        .reef-dashboard .system-permissions-table th{color:#66758b;font-size:12px}
+        .reef-dashboard .system-permissions-table td:first-child{color:#263a58;font-size:13px;font-weight:700}
+        .reef-dashboard .system-permissions-table input{width:17px;height:17px;accent-color:#245ca6}
+        .reef-dashboard .system-permissions-row-select{display:flex;align-items:center;justify-content:flex-start;gap:9px}
+        .reef-dashboard .system-permissions-row-select label,.reef-dashboard .system-permissions-all-select{display:inline-flex;align-items:center;gap:7px;color:#45546a;font-size:12px;font-weight:700;white-space:nowrap}
+        .reef-dashboard .system-permissions-submit{display:flex;justify-content:flex-start;gap:10px;margin-top:18px}
+        .reef-dashboard .system-permissions-submit button{min-height:40px;padding:9px 17px;border:0;border-radius:9px;background:#245ca6;color:#fff;font:inherit;font-weight:750;cursor:pointer}
+        .reef-dashboard .system-permissions-empty{padding:28px 12px;color:#66758b;text-align:center}
+        @media(max-width:600px){.reef-dashboard .system-permissions-card{padding:15px;overflow-x:auto}.reef-dashboard .system-permissions-table{min-width:520px}}
     </style>
+
+    <div class="reef-dashboard">
+    <header class="reef-page-intro">
+        <div>
+            <p class="reef-page-eyebrow">{{ __('إدارة النظام') }}</p>
+            <h1>{{ __('إدارة صلاحيات النظام') }}</h1>
+            <p class="reef-page-description">{{ __('اختر الشركة والمستخدم لمراجعة الصلاحيات المعتمدة وإدارتها.') }}</p>
+        </div>
+    </header>
 
     <main class="system-permissions">
         <section class="system-permissions-card">
@@ -170,4 +179,5 @@
             <section class="system-permissions-card system-permissions-empty">{{ __('اختر مديرًا لعرض صلاحيات النظام وتعديلها.') }}</section>
         @endif
     </main>
+    </div>
 @endsection

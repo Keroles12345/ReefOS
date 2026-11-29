@@ -3,6 +3,7 @@
 @section('page_title')دليل الحسابات@endsection
 @section('content')
 
+<div class="reef-dashboard">
 <div class="panel">
   <div class="panel-head">
     <h3>📚 الحسابات</h3>
@@ -91,6 +92,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

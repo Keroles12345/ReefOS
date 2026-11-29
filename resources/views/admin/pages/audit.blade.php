@@ -3,6 +3,15 @@
 @section('page_title')سجل العمليات@endsection
 @section('content')
 
+<div class="reef-dashboard">
+  <header class="reef-page-intro">
+    <div>
+      <p class="reef-page-eyebrow">{{ __('الرقابة والمراجعة') }}</p>
+      <h2>{{ __('سجل العمليات') }}</h2>
+      <p class="reef-page-description">{{ __('راجع الأنشطة المسجلة وابحث حسب المستخدم أو العملية أو الفترة الزمنية.') }}</p>
+    </div>
+  </header>
+
 <div class="panel">
   <div class="panel-head">
     <h3>🛡️ {{ __('سجل العمليات — :count نتيجة', ['count' => number_format($logs->total())]) }}</h3>
@@ -68,4 +77,5 @@
   </div>
 </div>
 
+</div>
 @endsection

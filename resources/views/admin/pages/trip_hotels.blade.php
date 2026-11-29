@@ -2,6 +2,7 @@
 @section('title')ربط الرحلات بالفنادق@endsection
 @section('page_title')ربط الرحلات بالفنادق@endsection
 @section('content')
+<div class="reef-dashboard">
 <div class="panel">
   <div class="panel-head">
     <h3>🏨 اختيار فنادق كل رحلة</h3>
@@ -15,6 +16,7 @@
   <div id="trip-hotels-list" class="panel-body">
     <div class="empty-state">جارٍ تحميل الرحلات والفنادق...</div>
   </div>
+</div>
 </div>
 @endsection
 @section('scripts')
@@ -148,10 +150,10 @@ document.getElementById('trip-hotels-list').addEventListener('click', async even
 loadTripHotelData();
 </script>
 <style>
-.trip-hotel-table td{vertical-align:middle}
-.trip-hotel-choice{display:flex;align-items:center;gap:.6rem;cursor:pointer}
-.trip-hotel-choice input{width:1.1rem;height:1.1rem;accent-color:#0f766e}
-.trip-hotel-table input[type="time"]{max-width:150px;padding:.4rem;border:1px solid #d0d5dd;border-radius:.45rem}
-.trip-hotel-table input[type="time"]:disabled{background:#f2f4f7;color:#98a2b3}
+.reef-dashboard .trip-hotel-table td{vertical-align:middle}
+.reef-dashboard .trip-hotel-choice{display:flex;align-items:center;gap:.6rem;cursor:pointer}
+.reef-dashboard .trip-hotel-choice input{width:1.1rem;height:1.1rem;accent-color:#0f766e}
+.reef-dashboard .trip-hotel-table input[type="time"]{max-width:150px;padding:.4rem;border:1px solid #d0d5dd;border-radius:.45rem}
+.reef-dashboard .trip-hotel-table input[type="time"]:disabled{background:#f2f4f7;color:#98a2b3}
 </style>
 @endsection

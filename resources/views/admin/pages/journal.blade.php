@@ -3,6 +3,15 @@
 @section('page_title')دفتر اليومية@endsection
 @section('content')
 
+<div class="reef-dashboard">
+  <header class="reef-page-intro">
+    <div>
+      <p class="reef-page-eyebrow">المحاسبة</p>
+      <h2>دفتر اليومية</h2>
+      <p class="reef-page-description">استعرض القيود وابحث فيها، أو أنشئ قيدًا جديدًا واستورد البيانات وفق صلاحياتك.</p>
+    </div>
+  </header>
+
 <div class="panel">
   <div class="panel-head">
     <h3>📒 القيود</h3>
@@ -167,6 +176,7 @@
 @endsystemPermission
 @endif
 
+</div>
 @endsection
 
 @section('scripts')

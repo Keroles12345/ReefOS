@@ -1,0 +1,396 @@
+.reef-dashboard {
+    --reef-ink: #172b3a;
+    --reef-muted: #667789;
+    --reef-line: #e1e8ed;
+    --reef-surface: #fff;
+    --reef-surface-soft: #f7fafb;
+    --reef-navy: #10243a;
+    --reef-teal: #087d77;
+    --reef-cyan: #08a8b7;
+    --reef-gold: #d6ad55;
+    min-width: 0;
+    color: var(--reef-ink);
+}
+
+.reef-dashboard *,
+.reef-dashboard *::before,
+.reef-dashboard *::after {
+    box-sizing: border-box;
+}
+
+.reef-dashboard > * + * {
+    margin-block-start: 1.25rem;
+}
+
+.reef-dashboard :is(h1, h2, h3, h4) {
+    color: var(--reef-ink);
+}
+
+.reef-dashboard :is(p, .hint, .muted, .text-muted) {
+    color: var(--reef-muted);
+}
+
+.reef-dashboard .reef-page-intro {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    margin-block: 0 22px;
+    padding: clamp(20px, 3vw, 32px);
+    border: 1px solid #1e3448;
+    border-radius: 20px;
+    background: linear-gradient(120deg, #07182b, #10243a 60%, #075b5a);
+    box-shadow: 0 14px 32px rgba(13, 30, 48, .12);
+    color: #fff;
+}
+
+.reef-dashboard .reef-page-intro :is(h1, h2, h3, p) {
+    margin-block: 0;
+    color: inherit;
+}
+
+.reef-dashboard .reef-page-intro h1,
+.reef-dashboard .reef-page-intro h2 {
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 800;
+    line-height: 1.25;
+}
+
+.reef-dashboard .reef-page-eyebrow {
+    margin-block-end: 6px !important;
+    color: #79e1e2 !important;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+.reef-dashboard .reef-page-description {
+    max-width: 680px;
+    margin-block-start: 8px !important;
+    color: #c3d0de !important;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.reef-dashboard .reef-page-actions,
+.reef-dashboard .quick-actions,
+.reef-dashboard .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.reef-dashboard .quick-actions {
+    margin-block-end: 20px;
+}
+
+.reef-dashboard .cards-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: 14px;
+    margin-block-end: 20px;
+}
+
+.reef-dashboard :is(.card, .panel, .modal, .summary-card, .tenant-card) {
+    border: 1px solid var(--reef-line);
+    border-radius: 16px;
+    background: var(--reef-surface);
+    color: var(--reef-ink);
+    box-shadow: 0 6px 20px rgba(16, 36, 54, .06);
+}
+
+.reef-dashboard .card {
+    padding: 20px;
+}
+
+.reef-dashboard .card::before {
+    background: linear-gradient(180deg, var(--reef-teal), transparent);
+}
+
+.reef-dashboard .card.teal::before {
+    background: linear-gradient(180deg, var(--reef-cyan), transparent);
+}
+
+.reef-dashboard .card.green::before {
+    background: linear-gradient(180deg, #23a36d, transparent);
+}
+
+.reef-dashboard .card.red::before {
+    background: linear-gradient(180deg, #d65353, transparent);
+}
+
+.reef-dashboard .card .lbl {
+    color: var(--reef-muted);
+    font-size: 12px;
+}
+
+.reef-dashboard .card .val {
+    color: var(--reef-ink);
+    font-size: clamp(22px, 2.5vw, 28px);
+    font-variant-numeric: tabular-nums;
+}
+
+.reef-dashboard .card .val.gold {
+    color: #a96f0b;
+}
+
+.reef-dashboard .card .val.teal {
+    color: var(--reef-teal);
+}
+
+.reef-dashboard .card .val.green {
+    color: #15803d;
+}
+
+.reef-dashboard .card .val.red {
+    color: #b42318;
+}
+
+.reef-dashboard .panel {
+    overflow: hidden;
+}
+
+.reef-dashboard .panel-head {
+    min-height: 58px;
+    padding: 14px 18px;
+    border-bottom: 1px solid #edf1f4;
+    background: var(--reef-surface-soft);
+}
+
+.reef-dashboard .panel-head h3 {
+    color: var(--reef-ink);
+    font-size: 15px;
+    font-weight: 800;
+}
+
+.reef-dashboard .panel-body {
+    padding: 18px;
+}
+
+.reef-dashboard .grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.reef-dashboard .tbl-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    border-radius: 0 0 15px 15px;
+}
+
+.reef-dashboard table.tbl {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--reef-ink);
+}
+
+.reef-dashboard .tbl th {
+    background: #f1f5f8;
+    color: #526579;
+    border-bottom-color: var(--reef-line);
+}
+
+.reef-dashboard .tbl td {
+    border-bottom-color: #edf1f4;
+}
+
+.reef-dashboard .tbl tbody tr:nth-child(even) {
+    background: #fafcfd;
+}
+
+.reef-dashboard .tbl tbody tr:hover,
+.reef-dashboard .tbl tbody tr:nth-child(even):hover {
+    background: #f0faf8;
+}
+
+.reef-dashboard .tbl tfoot td {
+    background: #f1f7f6;
+    border-top-color: var(--reef-teal);
+    color: var(--reef-ink);
+}
+
+.reef-dashboard :is(.filters, .filters-bar) {
+    gap: 12px;
+    border-color: var(--reef-line);
+}
+
+.reef-dashboard .field label,
+.reef-dashboard label {
+    color: #45586b;
+}
+
+.reef-dashboard :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    border-color: #d5dee6;
+    border-radius: 10px;
+    background-color: #fff;
+    color: var(--reef-ink);
+}
+
+.reef-dashboard :is(input, select, textarea):focus-visible {
+    border-color: var(--reef-teal);
+    outline: 0;
+    box-shadow: 0 0 0 3px rgba(8, 125, 119, .14);
+}
+
+.reef-dashboard :is(input[type="checkbox"], input[type="radio"]) {
+    width: auto;
+    accent-color: var(--reef-teal);
+}
+
+.reef-dashboard select option {
+    background: #fff;
+    color: var(--reef-ink);
+}
+
+.reef-dashboard .btn {
+    min-height: 40px;
+    border-radius: 10px;
+    font-weight: 750;
+}
+
+.reef-dashboard .btn-gold {
+    background: linear-gradient(100deg, #b47b1d, var(--reef-gold));
+    color: #172b3a;
+}
+
+.reef-dashboard .btn-teal,
+.reef-dashboard .btn:not(.btn-dark):not(.btn-gold):not(.btn-red):not(.btn-green) {
+    background: linear-gradient(100deg, var(--reef-teal), var(--reef-cyan));
+    color: #fff;
+}
+
+.reef-dashboard .btn-dark {
+    border: 1px solid #d5dee6;
+    background: #f1f5f8;
+    color: #34495d;
+}
+
+.reef-dashboard .btn-red {
+    border: 1px solid #fecaca;
+    background: #fef2f2;
+    color: #b42318;
+}
+
+.reef-dashboard .btn-green {
+    border: 1px solid #bbf7d0;
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.reef-dashboard .btn:focus-visible,
+.reef-dashboard button:focus-visible,
+.reef-dashboard a:focus-visible {
+    outline: 3px solid rgba(8, 168, 183, .32);
+    outline-offset: 2px;
+}
+
+.reef-dashboard .badge {
+    border-radius: 999px;
+}
+
+.reef-dashboard .badge.posted,
+.reef-dashboard .badge-green {
+    border: 1px solid #bbf7d0;
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.reef-dashboard .badge.draft,
+.reef-dashboard .badge-yellow {
+    border: 1px solid #fde68a;
+    background: #fffbeb;
+    color: #854d0e;
+}
+
+.reef-dashboard .badge.region,
+.reef-dashboard .badge-blue {
+    border: 1px solid #bde8e3;
+    background: #effbfa;
+    color: #087c78;
+}
+
+.reef-dashboard .badge.gray {
+    border: 1px solid var(--reef-line);
+    background: #f3f6f8;
+    color: #526579;
+}
+
+.reef-dashboard .empty-state {
+    color: var(--reef-muted);
+}
+
+.reef-dashboard .empty-state .big {
+    color: var(--reef-teal);
+}
+
+.reef-dashboard .modal-head,
+.reef-dashboard .modal-foot {
+    border-color: var(--reef-line);
+}
+
+.reef-dashboard .modal-head h3 {
+    color: var(--reef-ink);
+}
+
+.reef-dashboard .modal-body {
+    color: var(--reef-ink);
+}
+
+.reef-dashboard .alert.ok {
+    border-color: #bbf7d0;
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.reef-dashboard .alert.err {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #b42318;
+}
+
+.reef-dashboard .alert.warn {
+    border-color: #fde68a;
+    background: #fffbeb;
+    color: #854d0e;
+}
+
+@media (max-width: 900px) {
+    .reef-dashboard .grid-2 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .reef-dashboard .reef-page-intro {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 600px) {
+    .reef-dashboard .panel-body {
+        padding: 14px;
+    }
+
+    .reef-dashboard .reef-page-intro {
+        padding: 20px;
+    }
+
+    .reef-dashboard .reef-page-actions,
+    .reef-dashboard .quick-actions {
+        align-items: stretch;
+    }
+
+    .reef-dashboard .reef-page-actions > *,
+    .reef-dashboard .quick-actions > * {
+        flex: 1 1 auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .reef-dashboard *,
+    .reef-dashboard *::before,
+    .reef-dashboard *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+    }
+}

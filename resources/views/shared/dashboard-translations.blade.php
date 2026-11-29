@@ -13,7 +13,7 @@
                 const pattern = new RegExp(`(^|[^\\u0600-\\u06FF])${escapeRegExp(source)}(?=$|[^\\u0600-\\u06FF])`, 'gu');
                 translated = translated.replace(pattern, (_, prefix) => `${prefix}${target}`);
             });
-
+ 
         return translated.replace(/[\u0600-\u06FF]+/gu, (word) => translations[word] || word);
     };
 </script>

@@ -3,6 +3,15 @@
 @section('page_title')الإعدادات@endsection
 @section('content')
 
+<div class="reef-dashboard">
+<section class="reef-page-intro">
+  <div>
+    <p class="reef-page-eyebrow">{{ __('ReefOS') }}</p>
+    <h2>{{ __('الإعدادات') }}</h2>
+    <p class="reef-page-description">{{ __('إدارة إعدادات النظام والتواقيع والنسخ الاحتياطية وأمان الحساب.') }}</p>
+  </div>
+</section>
+
 <div class="grid-2">
   @if($user->role === 'admin')
   <div class="panel">
@@ -94,6 +103,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

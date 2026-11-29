@@ -3,38 +3,39 @@
 @section('page_title')إدارة الرحلات@endsection
 @section('content')
 
+<div class="reef-dashboard">
 <style>
-  .trip-summary{display:flex;align-items:center;gap:12px;min-width:260px}
-  .trip-cover{width:96px;height:68px;flex:0 0 96px;overflow:hidden;border-radius:10px;background:#eef2f6}
-  .trip-cover img{width:100%;height:100%;object-fit:cover}
-  .trip-cover-empty{display:grid;height:100%;place-items:center;color:#8390a0;font-size:11px}
-  .trip-details{max-width:680px;margin-top:8px;white-space:normal}
-  .trip-details summary{color:#245ca6;font-size:12px;font-weight:700;cursor:pointer}
-  .trip-details-content{display:grid;grid-template-columns:minmax(160px,.8fr) minmax(220px,1.2fr);gap:14px;margin-top:10px;padding:12px;border:1px solid #e7edf5;border-radius:12px;background:#fff;text-align:start}
-  .trip-details-copy{display:grid;gap:8px;align-content:start}
-  .trip-details-copy p{margin:0;line-height:1.7}
-  .trip-details-gallery{display:flex;flex-wrap:wrap;gap:8px;align-content:start}
-  .trip-details-gallery img{width:100px;height:76px;border-radius:8px;object-fit:cover}
-  .trip-image-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}
-  .trip-image-card{position:relative;display:grid;gap:8px;padding:9px;border:1px solid #e1e8f0;border-radius:13px;background:#fff;box-shadow:0 3px 12px #172b4d0a}
-  .trip-image-card.is-primary{border-color:#d6ad55;box-shadow:0 0 0 2px #d6ad5526}
-  .trip-image-card.is-removed{display:none}
-  .trip-image-preview{width:100%;height:112px;border-radius:9px;background:#eef2f6;object-fit:cover}
-  .trip-image-remove{position:absolute;top:14px;inset-inline-end:14px;display:grid;width:29px;height:29px;place-items:center;border:1px solid #ffffffaa;border-radius:50%;background:#b42318;color:#fff;font-size:19px;line-height:1;cursor:pointer;box-shadow:0 2px 6px #0002}
-  .trip-image-primary{display:flex;align-items:center;gap:7px;color:#526174;font-size:12px;font-weight:700}
-  .trip-image-primary input{accent-color:#bd8c29}
-  .trip-image-card.is-primary .trip-image-primary{color:#8b6415}
-  .trip-image-replace{display:grid;gap:4px;color:#66758b;font-size:11px}
-  .trip-image-replace input{width:100%;font-size:11px}
-  .trip-image-primary-badge{position:absolute;top:14px;inset-inline-start:14px;padding:4px 7px;border-radius:99px;background:#d6ad55;color:#fff;font-size:10px;font-weight:800}
-  .trip-item-list{display:grid;gap:8px}
-  .trip-item-row{display:flex;align-items:center;gap:8px}
-  .trip-item-row input{min-width:0;flex:1}
-  .trip-item-row button{flex:0 0 34px}
-  .trip-faq-row{display:grid;grid-template-columns:1fr 1fr 36px;gap:8px;align-items:center;margin-bottom:8px}
-  .trip-faq-row input{min-width:0}
-  .trip-add-row{margin-top:8px}
-  @media(max-width:700px){.trip-details-content{grid-template-columns:1fr}.trip-summary{min-width:220px}}
+  .reef-dashboard .trip-summary{display:flex;align-items:center;gap:12px;min-width:260px}
+  .reef-dashboard .trip-cover{width:96px;height:68px;flex:0 0 96px;overflow:hidden;border-radius:10px;background:#eef2f6}
+  .reef-dashboard .trip-cover img{width:100%;height:100%;object-fit:cover}
+  .reef-dashboard .trip-cover-empty{display:grid;height:100%;place-items:center;color:#8390a0;font-size:11px}
+  .reef-dashboard .trip-details{max-width:680px;margin-top:8px;white-space:normal}
+  .reef-dashboard .trip-details summary{color:#245ca6;font-size:12px;font-weight:700;cursor:pointer}
+  .reef-dashboard .trip-details-content{display:grid;grid-template-columns:minmax(160px,.8fr) minmax(220px,1.2fr);gap:14px;margin-top:10px;padding:12px;border:1px solid #e7edf5;border-radius:12px;background:#fff;text-align:start}
+  .reef-dashboard .trip-details-copy{display:grid;gap:8px;align-content:start}
+  .reef-dashboard .trip-details-copy p{margin:0;line-height:1.7}
+  .reef-dashboard .trip-details-gallery{display:flex;flex-wrap:wrap;gap:8px;align-content:start}
+  .reef-dashboard .trip-details-gallery img{width:100px;height:76px;border-radius:8px;object-fit:cover}
+  .reef-dashboard .trip-image-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}
+  .reef-dashboard .trip-image-card{position:relative;display:grid;gap:8px;padding:9px;border:1px solid #e1e8f0;border-radius:13px;background:#fff;box-shadow:0 3px 12px #172b4d0a}
+  .reef-dashboard .trip-image-card.is-primary{border-color:#d6ad55;box-shadow:0 0 0 2px #d6ad5526}
+  .reef-dashboard .trip-image-card.is-removed{display:none}
+  .reef-dashboard .trip-image-preview{width:100%;height:112px;border-radius:9px;background:#eef2f6;object-fit:cover}
+  .reef-dashboard .trip-image-remove{position:absolute;top:14px;inset-inline-end:14px;display:grid;width:29px;height:29px;place-items:center;border:1px solid #ffffffaa;border-radius:50%;background:#b42318;color:#fff;font-size:19px;line-height:1;cursor:pointer;box-shadow:0 2px 6px #0002}
+  .reef-dashboard .trip-image-primary{display:flex;align-items:center;gap:7px;color:#526174;font-size:12px;font-weight:700}
+  .reef-dashboard .trip-image-primary input{accent-color:#bd8c29}
+  .reef-dashboard .trip-image-card.is-primary .trip-image-primary{color:#8b6415}
+  .reef-dashboard .trip-image-replace{display:grid;gap:4px;color:#66758b;font-size:11px}
+  .reef-dashboard .trip-image-replace input{width:100%;font-size:11px}
+  .reef-dashboard .trip-image-primary-badge{position:absolute;top:14px;inset-inline-start:14px;padding:4px 7px;border-radius:99px;background:#d6ad55;color:#fff;font-size:10px;font-weight:800}
+  .reef-dashboard .trip-item-list{display:grid;gap:8px}
+  .reef-dashboard .trip-item-row{display:flex;align-items:center;gap:8px}
+  .reef-dashboard .trip-item-row input{min-width:0;flex:1}
+  .reef-dashboard .trip-item-row button{flex:0 0 34px}
+  .reef-dashboard .trip-faq-row{display:grid;grid-template-columns:1fr 1fr 36px;gap:8px;align-items:center;margin-bottom:8px}
+  .reef-dashboard .trip-faq-row input{min-width:0}
+  .reef-dashboard .trip-add-row{margin-top:8px}
+  @media(max-width:700px){.reef-dashboard .trip-details-content{grid-template-columns:1fr}.reef-dashboard .trip-summary{min-width:220px}}
 </style>
 
 @if(session('status'))<div class="alert ok">{{ session('status') }}</div>@endif
@@ -222,6 +223,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 
 @section('scripts')

@@ -3,6 +3,7 @@
 @section('page_title')إدارة المناطق والفروع@endsection
 @section('content')
 
+<div class="reef-dashboard">
 <div class="panel">
   <div class="panel-head">
     <h3>🧭 ربط الرحلات بالمناطق</h3>
@@ -89,6 +90,7 @@
   </div>
 </div>
 
+</div>
 @endsection
 @section('scripts')
 <script>

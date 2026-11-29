@@ -6,29 +6,25 @@
 
 
     <style>
-        html, body {
-            height: 100%;
-        }
-
-        body {
+        .reef-dashboard .booking-page {
             font-family: 'Inter', system-ui, -apple-system, sans-serif;
             font-size: 14px;
         }
 
-        .booking-page {
+        .reef-dashboard .booking-page {
             background-color: #f1f5f9;
             background-image:
                 radial-gradient(circle at 8% 0%, rgba(14, 165, 233, 0.10), transparent 40%),
                 radial-gradient(circle at 92% 10%, rgba(20, 184, 166, 0.10), transparent 40%);
         }
 
-        .hero-block {
+        .reef-dashboard .hero-block {
             background: linear-gradient(135deg, #075985 0%, #0e7490 55%, #0891b2 100%);
             position: relative;
             overflow: hidden;
         }
 
-        .hero-block::after {
+        .reef-dashboard .hero-block::after {
             content: "";
             position: absolute;
             inset: 0;
@@ -36,7 +32,7 @@
             pointer-events: none;
         }
 
-        .form-label {
+        .reef-dashboard .form-label {
             display: block;
             margin-bottom: 0.2rem;
             font-size: 0.68rem;
@@ -45,8 +41,8 @@
             letter-spacing: 0.02em;
         }
 
-        .form-control,
-        .form-select {
+        .reef-dashboard .form-control,
+        .reef-dashboard .form-select {
             width: 100%;
             border-radius: 0.6rem;
             border: 2px solid #94a3b8;
@@ -59,19 +55,19 @@
             transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
         }
 
-        .form-control::placeholder {
+        .reef-dashboard .form-control::placeholder {
             color: #64748b;
             font-weight: 600;
         }
 
-        .form-control:focus,
-        .form-select:focus {
+        .reef-dashboard .form-control:focus,
+        .reef-dashboard .form-select:focus {
             outline: none;
             border-color: #0891b2;
             box-shadow: 0 0 0 3px rgba(8, 145, 178, 0.25);
         }
 
-        .form-control[readonly] {
+        .reef-dashboard .form-control[readonly] {
             background-color: #f1f5f9;
             color: #0f172a;
             font-weight: 800;
@@ -81,14 +77,14 @@
 
         /* Readonly fields shown on the dark hero panel need their own
            light-on-dark treatment so they stay legible. */
-        .hero-block .form-label {
+        .reef-dashboard .hero-block .form-label {
             color: #cffafe;
             font-size: 0.6rem;
             text-transform: uppercase;
             letter-spacing: 0.1em;
         }
 
-        .hero-block .form-control[readonly] {
+        .reef-dashboard .hero-block .form-control[readonly] {
             background-color: rgba(255, 255, 255, 0.12);
             border: 2px solid rgba(255, 255, 255, 0.35);
             color: #ffffff;
@@ -98,7 +94,7 @@
             font-size: 0.8rem;
         }
 
-        .form-check-input {
+        .reef-dashboard .form-check-input {
             width: 1.1rem;
             height: 1.1rem;
             border-radius: 0.35rem;
@@ -107,14 +103,14 @@
             cursor: pointer;
         }
 
-        .form-check-label {
+        .reef-dashboard .form-check-label {
             font-size: 0.85rem;
             font-weight: 800;
             color: #0f172a;
             cursor: pointer;
         }
 
-        .step-badge {
+        .reef-dashboard .step-badge {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -129,37 +125,37 @@
             box-shadow: 0 3px 8px rgba(8, 145, 178, 0.4);
         }
 
-        .section-card {
+        .reef-dashboard .section-card {
             background-color: #ffffff;
             border: 1.5px solid #e2e8f0;
             box-shadow: 0 4px 12px rgba(2, 10, 20, 0.05);
         }
 
-        .brand-strip {
+        .reef-dashboard .brand-strip {
             background: linear-gradient(90deg, #06b6d4, #0891b2, #0369a1);
         }
 
         /* Primary action buttons: always white text on a colored fill,
            for consistent contrast across the page. */
-        .btn-primary {
+        .reef-dashboard .btn-primary {
             color: #ffffff !important;
         }
 
         /* Modal shell sized to fit a normal laptop viewport without the
            page itself needing to scroll. */
-        .booking-modal {
+        .reef-dashboard .booking-modal {
             width: 100%;
             max-width: 78rem;
             max-height: 96vh;
         }
 
-        .booking-modal-body {
+        .reef-dashboard .booking-modal-body {
             overflow-y: auto;
         }
     </style>
-</head>
 
-<body class="booking-page min-h-screen text-slate-900 antialiased">
+<div class="reef-dashboard">
+<div class="booking-page text-slate-900 antialiased">
 
 {{-- Page behind the popup just shows a launcher; the whole booking flow lives in the modal below --}}
 <div class="flex min-h-screen items-center justify-center p-4">
@@ -1218,4 +1214,6 @@
 
 <script src="{{ asset('js/main.js') }}"></script>
 
+</div>
+</div>
 @endsection

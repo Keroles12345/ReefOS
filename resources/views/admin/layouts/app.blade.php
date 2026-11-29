@@ -7,6 +7,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="{{ asset('images/reefos-icon.png') }}">
   <title>{{ __('النظام') }}</title>
   <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/dashboard-theme.css') }}">
 </head>
 <body>
 <div class="layout sidebar-collapsed">
