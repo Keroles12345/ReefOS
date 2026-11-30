@@ -295,7 +295,7 @@
 <link rel="stylesheet" href="{{ asset('css/login-pages.css') }}">
 </head>
 <body class="auth-page">
-    <div class="auth-language-switcher">@include('shared.language-switcher')</div>
+
 
 <div class="login-wrapper">
 

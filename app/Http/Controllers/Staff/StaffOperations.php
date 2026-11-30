@@ -12,7 +12,9 @@ use App\Models\Ticket;
 use App\Services\BookingLifecycleService;
 use App\Services\BookingNotificationDispatcher;
 use App\Services\StaffRegionAccess;
+use App\Notifications\CustomerTicketNotification;
 use App\Support\TenantDatabase;
+use App\Support\TicketMailTransportGuard;
 use BaconQrCode\Renderer\Image\Svg;
 use BaconQrCode\Writer;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -21,7 +23,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class StaffOperations extends Controller
@@ -148,9 +152,16 @@ class StaffOperations extends Controller
 
     public function showCreatedOperations(Request $request)
     {
-        $this->sessionOperation();
+        $operation = $this->sessionOperation();
+        $customersList = customers::query()
+            ->where('tenant_id', $operation->tenant_id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
 
-        return view('staff.Operations.createOperations');
+        return view('staff.Operations.createOperations', [
+            'operation' => $operation,
+            'customersList' => $customersList,
+        ]);
     }
 
     public function cancelOperation()
@@ -215,15 +226,27 @@ class StaffOperations extends Controller
 
     public function storeCustomer(Request $request)
     {
+        $operation = $this->sessionOperation();
+
         try {
 
             // Validate customer data
             $validated = $request->validate([
                 'name' => 'required|string|max:255',
 
-                'email' => 'nullable|email|max:255|unique:customers,email',
+                'email' => [
+                    'nullable',
+                    'email',
+                    'max:255',
+                    Rule::unique('customers', 'email')->where('tenant_id', $operation->tenant_id),
+                ],
 
-                'phone' => 'nullable|string|max:50|unique:customers,phone',
+                'phone' => [
+                    'nullable',
+                    'string',
+                    'max:50',
+                    Rule::unique('customers', 'phone')->where('tenant_id', $operation->tenant_id),
+                ],
 
                 'address' => 'nullable|string|max:255',
 
@@ -251,16 +274,16 @@ class StaffOperations extends Controller
                 ->withErrors($e->errors());
         }
 
-        $operation = $this->sessionOperation();
-
         // Create customer
-        $customer = customers::create([
+        $customer = new customers([
             'name' => $validated['name'],
             'email' => $validated['email'] ?? null,
             'phone' => $validated['phone'] ?? null,
             'address' => $validated['address'] ?? null,
             'notes' => $validated['notes'] ?? null,
         ]);
+        $customer->tenant_id = $operation->tenant_id;
+        $customer->save();
 
         // Attach customer to operation
         $operation->update([
@@ -278,6 +301,7 @@ class StaffOperations extends Controller
         Request $request,
         BookingLifecycleService $lifecycle,
         BookingNotificationDispatcher $notifications,
+        TicketMailTransportGuard $ticketMailTransportGuard,
     ) {
         try {
 
@@ -303,6 +327,8 @@ class StaffOperations extends Controller
                     'integer',
                     'tenant_exists:companies,id',
                 ],
+
+                'customer_id' => ['nullable', 'integer', 'tenant_exists:customers,id'],
 
                 'hotel_id' => ['required', 'integer', 'tenant_exists:trips_hotels,id'],
                 'pick_time' => ['nullable'],
@@ -345,6 +371,9 @@ class StaffOperations extends Controller
                 */
 
                 $operation = $this->sessionOperation();
+                $selectedCustomerId = isset($validated['customer_id'])
+                    ? (int) $validated['customer_id']
+                    : null;
 
                 if (! StaffRegionAccess::canAccessTripHotel(
                     (int) $validated['hotel_id'],
@@ -537,6 +566,8 @@ class StaffOperations extends Controller
 
                     'id_company' => $company->id,
 
+                    'customer_id' => $selectedCustomerId,
+
                     'status' => 'complete',
 
                     'trip_date' => $validated['trip_date'],
@@ -686,7 +717,11 @@ class StaffOperations extends Controller
                     ]);
                 }
 
-                return ['ticket' => $ticket, 'operation' => $operation, 'paid' => $paid];
+                return [
+                    'ticket' => $ticket,
+                    'operation' => $operation,
+                    'paid' => $paid,
+                ];
             });
             $ticket = $result['ticket'];
             $notifications->dispatch($result['operation'], 'created', 'A new booking was recorded by staff.');
@@ -698,11 +733,42 @@ class StaffOperations extends Controller
                 $notifications->dispatch($result['operation'], 'paid', 'The booking was fully paid.');
             }
 
-            /*
-            |--------------------------------------------------------------------------
-            | Success
-            |--------------------------------------------------------------------------
-            */
+            $customer = $result['operation']->customer;
+            $customerEmail = trim((string) ($customer?->email ?? ''));
+            if (
+                $customer !== null
+                && $customerEmail !== ''
+                && filter_var($customerEmail, FILTER_VALIDATE_EMAIL) !== false
+            ) {
+                try {
+                    $ticketMailTransportGuard->assertDeliveryCapable();
+
+                    Notification::route('mail', $customerEmail)->notify(
+                        new CustomerTicketNotification($ticket->ticket_code, $ticket->token)
+                    );
+                } catch (\Throwable $emailException) {
+                    Log::warning('Customer ticket email could not be sent.', [
+                        'tenant_id' => $result['operation']->tenant_id,
+                        'operation_id' => $result['operation']->id,
+                        'ticket_id' => $ticket->id,
+                        'exception' => get_class($emailException),
+                    ]);
+
+                    return redirect()
+                        ->route('operatoins.dashboard')
+                        ->with('error', 'تعذر إرسال رابط التذكرة. تحقق من إعدادات البريد.');
+                }
+
+                return redirect()
+                    ->route('operatoins.dashboard')
+                    ->with('success', 'تم إرسال رابط التذكرة إلى بريد العميل.');
+            }
+
+            if ($customer !== null) {
+                return redirect()
+                    ->route('operation.ticket.download', $ticket)
+                    ->with('ticket_email_warning', 'لا يوجد بريد إلكتروني صالح لهذا العميل. يمكنك تنزيل التذكرة يدويًا.');
+            }
 
             return redirect()->route('operation.ticket.download', $ticket);
 

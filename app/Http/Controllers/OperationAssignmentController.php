@@ -10,9 +10,11 @@ use App\Models\operations;
 use App\Models\Vehicle;
 use App\Services\BookingLifecycleService;
 use App\Services\BookingNotificationDispatcher;
+use App\Services\CompanyReceivableAccountService;
 use App\Services\EmployeeCustodyService;
 use App\Services\OperationRevenueAccountService;
 use App\Services\StaffRegionAccess;
+use App\Support\TenantContext;
 use App\Support\TenantDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -115,6 +117,7 @@ class OperationAssignmentController extends Controller
         Request $request,
         OperationRevenueAccountService $revenueAccounts,
         EmployeeCustodyService $custodyAccounts,
+        CompanyReceivableAccountService $companyReceivables,
     ) {
         $data = $request->validate([
             'operation_ids' => ['required', 'array', 'min:1', 'max:100'],
@@ -122,7 +125,7 @@ class OperationAssignmentController extends Controller
             'region' => ['required', 'string', 'tenant_exists:regions,name'],
         ]);
 
-        $summary = DB::transaction(function () use ($data, $revenueAccounts, $custodyAccounts): array {
+        $summary = DB::transaction(function () use ($data, $revenueAccounts, $custodyAccounts, $companyReceivables): array {
             $region = TenantDatabase::table('regions')->where('name', $data['region'])->where('is_active', true)->first();
             if (! $region) {
                 throw ValidationException::withMessages(['region' => 'المنطقة المحددة غير مفعّلة. اختر منطقة مفعّلة.']);
@@ -214,7 +217,22 @@ class OperationAssignmentController extends Controller
                 $receivableAmount = round($amount - $paidAmount, 2);
                 $paidAccountId = $cashAccountId;
                 $employee = $employees->get($operation->by_created);
-                if ($paidAmount > 0 && $this->shouldUseEmployeeCustody($isExternal, $employee?->role)) {
+                $isEgpCompanyBooking = false;
+                if ($operation->id_company && $operation->id_currency) {
+                    $isEgpCompanyBooking = DB::table('currencies')
+                        ->where('id', $operation->id_currency)
+                        ->where('code', 'EGP')
+                        ->exists()
+                        && TenantDatabase::table('companies')
+                            ->where('id', $operation->id_company)
+                            ->exists();
+                }
+                if ($paidAmount > 0 && $isEgpCompanyBooking) {
+                    $company = TenantDatabase::table('companies')
+                        ->where('id', $operation->id_company)
+                        ->first(['id', 'tenant_id', 'name']);
+                    $paidAccountId = $companyReceivables->ensureForCompany($company);
+                } elseif ($paidAmount > 0 && $this->shouldUseEmployeeCustody($isExternal, $employee?->role)) {
                     $paidAccountId = $custodyAccounts->employeeAccountId((int) $employee->id, $employee->name);
                 }
                 $revenueLines = [];
@@ -261,6 +279,7 @@ class OperationAssignmentController extends Controller
                     $description .= ' - '.$resourceNames;
                 }
                 $entryId = TenantDatabase::table('journal_entries')->insertGetId([
+                    'tenant_id' => TenantContext::id(),
                     'movement_no' => $movementNo,
                     'entry_date' => $operation->trip_date->toDateString(),
                     'description' => $description,
@@ -274,13 +293,14 @@ class OperationAssignmentController extends Controller
 
                 $lines = [];
                 if ($paidAmount > 0) {
-                    $lines[] = ['entry_id' => $entryId, 'account_id' => $paidAccountId, 'debit' => $paidAmount, 'credit' => 0];
+                    $lines[] = ['tenant_id' => TenantContext::id(), 'entry_id' => $entryId, 'account_id' => $paidAccountId, 'debit' => $paidAmount, 'credit' => 0];
                 }
                 if ($receivableAmount > 0) {
-                    $lines[] = ['entry_id' => $entryId, 'account_id' => $receivablesAccountId, 'debit' => $receivableAmount, 'credit' => 0];
+                    $lines[] = ['tenant_id' => TenantContext::id(), 'entry_id' => $entryId, 'account_id' => $receivablesAccountId, 'debit' => $receivableAmount, 'credit' => 0];
                 }
                 foreach ($revenueLines as $revenueLine) {
                     $lines[] = [
+                        'tenant_id' => TenantContext::id(),
                         'entry_id' => $entryId,
                         'account_id' => $revenueLine['account_id'],
                         'debit' => 0,

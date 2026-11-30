@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Admin\CompanyStatementController;
 use App\Http\Controllers\Admin\OperationResourcesController;
+use App\Http\Controllers\Admin\TripHotelReportController;
 use App\Http\Controllers\Admin\UserPermissionController;
 use App\Http\Controllers\Staff\StaffAuthController;
 use App\Http\Controllers\Staff\StaffController;
@@ -149,6 +151,9 @@ Route::middleware(['accounting-role:admin,accountant,viewer,account_user', 'syst
     Route::get('/settings', [AccountingController::class, 'page'])->defaults('view', 'settings')->name('accounting.settings');
     Route::get('/regions/manage', [AccountingController::class, 'page'])->defaults('view', 'regions')->middleware('accounting-role:admin')->name('accounting.regions');
     Route::get('/trips/hotels', [AccountingController::class, 'page'])->defaults('view', 'trip_hotels')->middleware('accounting-role:admin')->name('accounting.trip-hotels');
+    Route::get('/trips/hotels/reports', [TripHotelReportController::class, 'index'])
+        ->middleware('accounting-role:admin')
+        ->name('accounting.trip-hotel-reports');
     Route::get('/users', [AccountingController::class, 'usersPage'])->middleware('accounting-role:admin')->name('accounting.users');
     Route::get('/audit', [AccountingController::class, 'auditPage'])->middleware('accounting-role:admin')->name('accounting.audit');
     Route::get('/admin/user-permissions', [UserPermissionController::class, 'index'])
@@ -229,6 +234,10 @@ Route::middleware(['admin', 'system-permission'])->group(function(){
     ->name('admin.dashboard');
 });
  Route::middleware(['accounting-role:admin', 'system-permission'])->group(function () {
+     Route::get('/operation-resources/companies/statements', [CompanyStatementController::class, 'index'])
+         ->name('accounting.company-statements');
+     Route::post('/operation-resources/companies/statements/transfers', [CompanyStatementController::class, 'transfer'])
+         ->name('accounting.company-statements.transfer');
      Route::get('/operation-resources/trips-hotels', [OperationResourcesController::class, 'tripsAndHotels'])->name('accounting.trips-hotels');
      Route::get('/operation-resources/trips', [OperationResourcesController::class, 'trips'])->name('accounting.trips');
      Route::get('/operation-resources/hotels', [OperationResourcesController::class, 'hotels'])->name('accounting.hotels');

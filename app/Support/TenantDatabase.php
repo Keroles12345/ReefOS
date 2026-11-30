@@ -39,6 +39,7 @@ final class TenantDatabase
         'settings',
         'audit_log',
         'employee_custody_deposits',
+        'company_collection_deposits',
         'staff_region_assignments',
     ];
 

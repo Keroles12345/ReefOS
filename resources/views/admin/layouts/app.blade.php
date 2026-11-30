@@ -89,6 +89,7 @@
             @endsystemPermission
             @systemPermission('companies', 'view')
             <a href="{{ route('accounting.companies') }}" class="{{ request()->is('operation-resources/companies') ? 'active' : '' }}"><span class="ic">🏢</span>{{ __('الشركات') }}</a>
+            <a href="{{ route('accounting.company-statements') }}" class="{{ request()->routeIs('accounting.company-statements') ? 'active' : '' }}"><span class="ic">🧾</span>{{ __('كشف أرصدة حجوزات الشركات') }}</a>
             @endsystemPermission
             @systemPermission('company_prices', 'view')
             <a href="{{ route('accounting.company-prices') }}" class="{{ request()->is('operation-resources/company-prices') ? 'active' : '' }}"><span class="ic">💰</span>{{ __('أسعار الشركات') }}</a>
@@ -119,6 +120,7 @@
             @endsystemPermission
             @systemPermission('trip_hotels', 'view')
             <a href="{{ route('accounting.trip-hotels') }}" class="{{ request()->is('trips/hotels') ? 'active' : '' }}"><span class="ic">🏨</span>{{ __('ربط الرحلات بالفنادق') }}</a>
+            <a href="{{ route('accounting.trip-hotel-reports') }}" class="{{ request()->routeIs('accounting.trip-hotel-reports') ? 'active' : '' }}"><span class="ic">📊</span>{{ __('تقرير الرحلات والفنادق') }}</a>
             @endsystemPermission
           </div>
         </details>

@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -22,7 +23,7 @@ use OpenSpout\Writer\XLSX\Writer;
 
 class AccountingController extends Controller
 {
-    private const BACKUP_TABLES = ['users', 'accounts', 'regions', 'journal_entries', 'journal_lines', 'settings', 'audit_log', 'employee_custody_deposits'];
+    private const BACKUP_TABLES = ['users', 'accounts', 'regions', 'journal_entries', 'journal_lines', 'settings', 'audit_log', 'employee_custody_deposits', 'company_collection_deposits'];
 
     private const ENTRY_TYPES = ['عادي', 'تسوية', 'افتتاحي', 'إقفال'];
 
@@ -1881,6 +1882,10 @@ class AccountingController extends Controller
         $directory = $this->tenantBackupDirectory();
         $snapshot = ['format' => 'smartaccounting-mysql-v1', 'created_at' => now()->toIso8601String(), 'tables' => []];
         foreach (self::BACKUP_TABLES as $table) {
+            if ($table === 'company_collection_deposits' && ! Schema::hasTable($table)) {
+                $snapshot['tables'][$table] = [];
+                continue;
+            }
             $snapshot['tables'][$table] = \App\Support\TenantDatabase::table($table)->get()->map(fn ($row) => (array) $row)->all();
         }
         Storage::disk('local')->put($directory.'/'.$name, json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
@@ -1904,7 +1909,8 @@ class AccountingController extends Controller
             throw ValidationException::withMessages(['file' => 'تنسيق النسخة غير مدعوم']);
         }
         foreach (self::BACKUP_TABLES as $table) {
-            if ($table === 'employee_custody_deposits' && ! array_key_exists($table, $snapshot['tables'])) {
+            if (in_array($table, ['employee_custody_deposits', 'company_collection_deposits'], true)
+                && ! array_key_exists($table, $snapshot['tables'])) {
                 $snapshot['tables'][$table] = [];
             }
             if (! is_array($snapshot['tables'][$table] ?? null)) {
@@ -1927,10 +1933,16 @@ class AccountingController extends Controller
     {
         $tables = self::BACKUP_TABLES;
         DB::transaction(function () use ($tables, $snapshot) {
-            foreach (['employee_custody_deposits', 'journal_lines', 'journal_entries', 'accounts', 'regions', 'settings', 'audit_log', 'users'] as $table) {
+            foreach (['company_collection_deposits', 'employee_custody_deposits', 'journal_lines', 'journal_entries', 'accounts', 'regions', 'settings', 'audit_log', 'users'] as $table) {
+                if ($table === 'company_collection_deposits' && ! Schema::hasTable($table)) {
+                    continue;
+                }
                 \App\Support\TenantDatabase::table($table)->delete();
             }
             foreach ($tables as $table) {
+                if ($table === 'company_collection_deposits' && ! Schema::hasTable($table)) {
+                    continue;
+                }
                 foreach (array_chunk($snapshot['tables'][$table], 500) as $chunk) {
                     if ($chunk) {
                         \App\Support\TenantDatabase::table($table)->insert($chunk);

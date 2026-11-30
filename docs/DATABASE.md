@@ -58,3 +58,21 @@ New business/historical FKs should normally use `RESTRICT` and configuration rec
 - Use additive, staged migrations; document which rollback paths are safe before and after durable quote/reservation/booking data exists.
 - Rehearse on a disposable environment matching the verified target engine/version; SQLite-only tests do not establish production lock behavior.
 - Never run production migrations or data operations without explicit human approval.
+
+## Company collection transfer proposal (paused; schema approval pending)
+
+**Status changed by the project owner on 2026-11-30: PAUSED and superseded before deployment. No migration has been run.**
+
+**Owner clarified 2026-11-30:** every company is a customer; its chart account is a customer receivable asset. Cash collection debits a selected cashbox asset and credits that company's receivable asset. Do not post the income account a second time.
+
+**Not approved for schema implementation or deployment yet.** The current chart schema stores account number, name, type, balances and system flag; it has no company link or cashbox designation. The current company model also has no receivable account relationship. Do not deploy the in-progress `COM-{company_id}` auto-create/hard-coded cashbox implementation or run its migration.
+
+- `operations.id_currency` is nullable. The company statement must keep missing/unresolved currency rows count-only; never combine their amounts into any currency total or transfer balance.
+- Add a nullable unique `companies.receivable_account_id` FK to an existing account, restricted to same-tenant accounts of type `أصول`. Keep nullable during rollout; no automatic account creation or inferred mapping. Existing companies must be explicitly mapped to their current customer receivable accounts.
+- Add an explicit account cashbox designation (for example `accounts.is_cashbox`, default false) so destination choices are not guessed by account name or asset type alone. Existing cashbox accounts require deliberate classification.
+- Extend `company_collection_deposits` with required source/destination account IDs, tenant validation, restrictive FKs, and tenant/account/date indexes. Preserve request-key idempotency and unique journal-entry reference.
+- New eligible EGP company-booking postings use the mapped company receivable asset for the paid portion; revenue remains credited once. Existing posted journal entries are never rewritten. Unmapped companies must not silently fall back to `COM-` or another account.
+- Each transfer locks/rechecks the mapped source balance and destination account, then atomically records the deposit and balanced journal entry (debit selected cashbox, credit company receivable), with region, audit and idempotency.
+- `operations.id_currency` remains nullable: missing/unresolved currency rows stay count-only and are excluded from monetary totals and transfers.
+- Do not backfill deposits, transfer old posted operations, alter prior journal entries, or run this feature's migration on a live database without separate human approval. Rollback after any deposit/journal is durable must preserve the transfer and journal history; disable the route instead of deleting accounting records.
+- Acceptance tests should cover company/account mapping, tenant and account-type restrictions, cashbox designation, EGP posting, amount limits, balanced journal, idempotency, audit, backups, and no rewrite of prior entries. SQLite tests do not establish hosted-engine locking behavior.

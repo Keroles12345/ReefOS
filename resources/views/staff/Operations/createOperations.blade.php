@@ -133,6 +133,7 @@
         .reef-dashboard .section-card {
             background-color: #ffffff;
             border: 1.5px solid #e2e8f0;
+            padding: 0.75rem;
             box-shadow: 0 4px 12px rgba(2, 10, 20, 0.05);
         }
 
@@ -140,18 +141,14 @@
             background: linear-gradient(90deg, #06b6d4, #0891b2, #0369a1);
         }
 
-        /* Primary action buttons: always white text on a colored fill,
-           for consistent contrast across the page. */
         .reef-dashboard .btn-primary {
             color: #ffffff !important;
         }
 
-        /* Modal shell sized to fit a normal laptop viewport without the
-           page itself needing to scroll. */
         .reef-dashboard .booking-modal {
             width: 100%;
             max-width: 78rem;
-            max-height: 96vh;
+            max-height: calc(100vh - 1.5rem);
         }
 
         .reef-dashboard .booking-modal-body {
@@ -221,7 +218,7 @@
                 </div>
 
                 {{-- Middle row: readonly trip context --}}
-                <div class="relative grid grid-cols-1 gap-2 border-t border-white/20 px-3 py-2 sm:grid-cols-3 sm:px-4">
+                <div class="relative grid grid-cols-1 gap-2 border-t border-white/20 px-3 py-2 sm:grid-cols-2 sm:px-4 lg:grid-cols-3">
 
                     <div>
                         <label class="form-label">Trip Name</label>
@@ -233,14 +230,42 @@
                         <input type="text" name="created_by" class="form-control" value="{{ auth()->user()->name ?? '' }}" readonly>
                     </div>
 
-                    <div class="flex items-end">
-                        <button
-                            type="button"
-                            onclick="openCustomerModal()"
-                            class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-3 py-1.5 text-xs font-black text-cyan-800 shadow-md shadow-black/10 transition hover:bg-cyan-50 focus:outline-none focus:ring-4 focus:ring-white/40"
-                        >
-                            <span aria-hidden="true">＋</span> Add Customer
-                        </button>
+                    <div class="min-w-0 sm:col-span-2 lg:col-span-1">
+                        <label class="form-label" for="customer_id">
+                            Choose Existing Customer
+                        </label>
+                        <div class="flex min-w-0 items-center gap-2">
+                            <select
+                                name="customer_id"
+                                id="customer_id"
+                                form="save-operation-form"
+                                class="form-select min-w-0 flex-1"
+                            >
+                                <option value="">{{ __('بدون عميل') }}</option>
+                                @foreach($customersList as $customer)
+                                    <option
+                                        value="{{ $customer->id }}"
+                                        @selected((string) old('customer_id', $operation->customer_id) === (string) $customer->id)
+                                    >
+                                        {{ $customer->name }}@if(filled($customer->email)) — {{ $customer->email }}@endif
+                                    </option>
+                                @endforeach
+                            </select>
+                            <button
+                                type="button"
+                                id="add-customer-button"
+                                onclick="openCustomerModal()"
+                                class="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl bg-white px-3 py-2 text-xs font-black text-cyan-800 shadow-md shadow-black/10 transition hover:bg-cyan-50 focus:outline-none focus:ring-4 focus:ring-white/40"
+                            >
+                                <span aria-hidden="true">＋</span> Add Customer
+                            </button>
+                        </div>
+                        <p class="mt-1 text-[0.68rem] font-semibold text-cyan-100">
+                            {{ __('سيتم إرسال رابط التذكرة إلى بريد العميل المختار.') }}
+                        </p>
+                        @error('customer_id')
+                            <p class="mt-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs font-black text-red-700" role="alert">{{ $message }}</p>
+                        @enderror
                     </div>
 
                 </div>
@@ -351,6 +376,18 @@
                     document.getElementById('customerModal').classList.remove('flex');
                 }
 
+                const customerSelect = document.getElementById('customer_id');
+                const addCustomerButton = document.getElementById('add-customer-button');
+
+                if (customerSelect && addCustomerButton) {
+                    const syncAddCustomerButton = () => {
+                        addCustomerButton.classList.toggle('hidden', customerSelect.value !== '');
+                    };
+
+                    customerSelect.addEventListener('change', syncAddCustomerButton);
+                    syncAddCustomerButton();
+                }
+
                 @if (session('customer_form'))
                     openCustomerModal();
                 @endif
@@ -392,9 +429,10 @@
 
 
 <form
+    id="save-operation-form"
     action="{{ route('save.operations') }}"
     method="POST"
-    class="space-y-3 p-3 sm:p-4"
+    class="space-y-2 p-2 sm:p-3"
 >
     @csrf
 
@@ -402,7 +440,7 @@
     <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
 
         {{-- LEFT COLUMN --}}
-        <div class="space-y-3">
+        <div class="space-y-2">
 
             {{-- ================= TRIP INFO ================= --}}
 
@@ -519,7 +557,7 @@
                         </p>
 
                         <h3 class="text-sm font-black tracking-tight text-slate-950">
-                            Customer Information
+                            Guest Information
                         </h3>
                     </div>
 
@@ -678,7 +716,7 @@
 
 
         {{-- RIGHT COLUMN --}}
-        <div class="space-y-3">
+        <div class="space-y-2">
 
             {{-- ================= EXTRAS ================= --}}
 

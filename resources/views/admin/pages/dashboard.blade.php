@@ -25,6 +25,11 @@
   <a href="{{ route('employee-custody.index') }}" class="btn btn-teal">💼 {{ __('عهد الموظفين') }}</a>
   @endsystemPermission
   @endif
+  @if($user->role === 'admin')
+  @systemPermission('companies', 'view')
+  <a href="{{ route('accounting.company-statements') }}" class="btn btn-teal">🧾 {{ __('كشف أرصدة حجوزات الشركات') }}</a>
+  @endsystemPermission
+  @endif
   @systemPermission('boat_revenues', 'view')
   <a href="{{ route('boat-revenues.index') }}" class="btn btn-teal">⛵ {{ __('إيرادات المراكب') }}</a>
   @endsystemPermission
