@@ -188,18 +188,46 @@ flows.
 
 ## Queues and mail
 
-The `.env.example` defaults to the database queue and Laravel's log mailer.
-For a database queue in a deployed environment, migrate the queue tables if
-they are not already present and run a worker, for example:
+The example configuration uses Gmail SMTP with STARTTLS on port 587. Set
+`MAIL_USERNAME`, `MAIL_PASSWORD`, and a valid `MAIL_FROM_ADDRESS` only in a
+secure local `.env` or deployment environment; `.env.example` intentionally
+contains empty credential placeholders. Use a Gmail App Password and keep it
+out of source control. Set the sender to the authenticated Gmail account or a
+Gmail-authorized alias; an empty sender placeholder is not deliverable. Laravel
+accepts `MAIL_ENCRYPTION=tls` and maps it to required STARTTLS.
+
+On Hostinger, set these values in the Laravel application-root `.env` using the
+hPanel File Manager or the deployment environment-variable settings. Do not
+place `.env` under the public web root, and do not edit the tracked
+`.env.example`. After changing the deployment environment, run these from the
+Laravel application directory:
 
 ```sh
-php artisan queue:work --tries=3
+php artisan config:clear
+php artisan config:cache
+php artisan mail:check-smtp
 ```
 
-Configure a real mail transport only when outbound mail is ready. Booking and
-payment notifications are queued to active tenant users using the configured
-mail transport. WhatsApp has an interface seam only; no WhatsApp provider or
-transport is configured.
+The connectivity command opens and closes an authenticated SMTP/TLS connection
+without composing or sending an email. Queue configuration defaults to the
+database driver; notifications that implement `ShouldQueue` require a
+continuously running worker:
+
+```sh
+php artisan queue:work database --queue=default --tries=3
+```
+
+In production, keep the worker under the hosting provider's process manager
+and restart it after deployments. If a persistent worker is unavailable,
+configure a once-per-minute Hostinger cron job from the Laravel application
+directory (use the host's PHP binary and actual application path):
+
+```sh
+php artisan queue:work database --queue=default --stop-when-empty --tries=3 --timeout=55
+```
+
+Do not rely on `queue:listen` as a production worker. WhatsApp has an
+interface seam only; no WhatsApp provider or transport is configured.
 
 ## CI
 

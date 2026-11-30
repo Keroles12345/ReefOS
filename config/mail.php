@@ -39,11 +39,11 @@ return [
 
         'smtp' => [
             'transport' => 'smtp',
-            'scheme' => env('MAIL_SCHEME'),
-            'require_tls' => env('MAIL_REQUIRE_TLS', false),
+            'scheme' => env('MAIL_SCHEME') ?: (strtolower((string) env('MAIL_ENCRYPTION')) === 'ssl' ? 'smtps' : null),
+            'require_tls' => env('MAIL_REQUIRE_TLS', strtolower((string) env('MAIL_ENCRYPTION')) === 'tls'),
             'url' => env('MAIL_URL'),
-            'host' => env('MAIL_HOST', '127.0.0.1'),
-            'port' => env('MAIL_PORT', 2525),
+            'host' => env('MAIL_HOST', 'smtp.gmail.com'),
+            'port' => env('MAIL_PORT', 587),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
             'timeout' => null,
