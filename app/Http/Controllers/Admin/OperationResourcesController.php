@@ -925,7 +925,7 @@ class OperationResourcesController extends Controller
 
     private function validateVehicle(Request $request, ?Vehicle $vehicle = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'code' => ['required', 'string', 'max:50', Rule::unique('vehicles', 'code')->ignore($vehicle?->id)->where('tenant_id', \App\Support\TenantContext::id())],
             'vehicle_type_id' => ['required', 'integer', Rule::exists('vehicle_types', 'id')],
@@ -933,11 +933,16 @@ class OperationResourcesController extends Controller
             'ownership_type' => ['required', Rule::in(['internal', 'external'])],
             'supplier_id' => ['nullable', 'required_if:ownership_type,external', 'integer', Rule::exists('suppliers', 'id')->where('status', true)->where('tenant_id', \App\Support\TenantContext::id())],
             'supplier_price' => ['nullable', 'required_if:ownership_type,external', 'numeric', 'min:0'],
+            'capacity' => ['nullable', 'integer', 'min:1'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
             'codes' => ['nullable', 'string', 'max:50'],
             'color' => ['nullable', 'string', 'max:50'],
             'codee' => ['nullable', 'string', 'max:50'],
         ]);
+
+        $data['capacity'] = $data['capacity'] ?? 20;
+
+        return $data;
     }
 
     private function pageData(array $data): array

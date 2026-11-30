@@ -22,11 +22,11 @@
     @endsystemPermission
   </div>
   <div class="tbl-wrap"><table class="tbl">
-    <thead><tr><th>السيارة / التوبيس</th><th>المنطقة</th><th>الكود</th><th>النوع</th><th>التشغيل</th><th>المورد</th><th>حساب الإيراد</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+    <thead><tr><th>السيارة / التوبيس</th><th>المنطقة</th><th>الكود</th><th>النوع</th><th>السعة</th><th>التشغيل</th><th>المورد</th><th>حساب الإيراد</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
     <tbody>
       @forelse($vehicles as $vehicle)
         <tr>
-          <td>{{ $vehicle->name }}</td><td>{{ $vehicle->region?->name ?? 'غير محددة' }}</td><td class="num">{{ $vehicle->code }}</td><td>{{ $vehicle->vehicleType?->name ?? '—' }}</td>
+          <td>{{ $vehicle->name }}</td><td>{{ $vehicle->region?->name ?? 'غير محددة' }}</td><td class="num">{{ $vehicle->code }}</td><td>{{ $vehicle->vehicleType?->name ?? '—' }}</td><td class="num">{{ $vehicle->capacity ?: '—' }}</td>
           <td>{{ $vehicle->ownership_type === 'external' ? 'خارجي' : 'داخلي' }}</td>
           <td>{{ $vehicle->supplier?->name ?? '—' }}</td>
           <td>{{ $vehicle->revenueAccount?->acc_no }} — {{ $vehicle->revenueAccount?->name ?? 'بانتظار إنشاء الحساب' }}</td>
@@ -39,6 +39,7 @@
                 data-name="{{ $vehicle->name }}" data-code="{{ $vehicle->code }}"
                 data-type-id="{{ $vehicle->vehicle_type_id }}" data-ownership="{{ $vehicle->ownership_type }}"
                 data-status="{{ $vehicle->status }}" data-color="{{ $vehicle->color }}" data-region="{{ $vehicle->region_id }}"
+                data-capacity="{{ $vehicle->capacity }}"
                 data-codes="{{ $vehicle->codes }}" data-codee="{{ $vehicle->codee }}"
                 data-supplier="{{ $vehicle->supplier_id }}" data-supplier-price="{{ $vehicle->supplier_price }}">تعديل</button>
               @endsystemPermission
@@ -51,7 +52,7 @@
             </div>
           </td>
         </tr>
-      @empty<tr><td colspan="9" class="empty-state">لا توجد سيارات أو توبيسات مسجلة.</td></tr>@endforelse
+      @empty<tr><td colspan="10" class="empty-state">لا توجد سيارات أو توبيسات مسجلة.</td></tr>@endforelse
     </tbody>
   </table></div>
 </div>
@@ -74,6 +75,7 @@
             @if($vehicleTypes->isEmpty())<small class="hint">لا توجد أنواع سيارات معرفة في النظام.</small>@endif
           </div>
           <div class="field"><label for="vehicle-region">المنطقة *</label><select id="vehicle-region" name="region_id" required><option value="">اختر المنطقة</option>@foreach($regions as $region)<option value="{{ $region->id }}" @selected(old('_form_type') === 'create' && old('region_id') == $region->id)>{{ $region->name }}</option>@endforeach</select></div>
+          <div class="field"><label for="vehicle-capacity">السعة (افتراضي 20 مقعدًا)</label><input id="vehicle-capacity" type="number" name="capacity" value="{{ old('_form_type') === 'create' ? old('capacity', 20) : 20 }}" min="1" step="1"></div>
           <div class="field"><label for="vehicle-ownership">التشغيل *</label>
             <select id="vehicle-ownership" name="ownership_type" required>
               <option value="internal" @selected(old('_form_type') === 'create' && old('ownership_type', 'internal') === 'internal')>داخلي</option>
@@ -123,6 +125,7 @@
             </select>
           </div>
           <div class="field"><label for="edit-vehicle-region">المنطقة *</label><select id="edit-vehicle-region" name="region_id" required><option value="">اختر المنطقة</option>@foreach($regions as $region)<option value="{{ $region->id }}">{{ $region->name }}</option>@endforeach</select></div>
+          <div class="field"><label for="edit-vehicle-capacity">السعة (افتراضي 20 مقعدًا)</label><input id="edit-vehicle-capacity" type="number" name="capacity" min="1" step="1"></div>
           <div class="field"><label for="edit-vehicle-ownership">التشغيل *</label><select id="edit-vehicle-ownership" name="ownership_type" required><option value="internal">داخلي</option><option value="external">خارجي</option></select></div>
           <div class="field vehicle-edit-supplier-field"><label for="edit-vehicle-supplier">المورد *</label>
             <select id="edit-vehicle-supplier" name="supplier_id"><option value="">اختر المورد</option>
@@ -171,6 +174,7 @@ document.querySelectorAll('[data-edit-vehicle]').forEach(button => button.addEve
   document.getElementById('edit-vehicle-code').value = data.code;
   document.getElementById('edit-vehicle-type').value = data.typeId;
   document.getElementById('edit-vehicle-region').value = data.region || '';
+  document.getElementById('edit-vehicle-capacity').value = data.capacity || '';
   document.getElementById('edit-vehicle-ownership').value = data.ownership;
   document.getElementById('edit-vehicle-status').value = data.status;
   document.getElementById('edit-vehicle-color').value = data.color || '';
@@ -190,7 +194,7 @@ openVehicleModal('create-vehicle-modal');
   const editButton = document.querySelector('[data-edit-vehicle][data-id="{{ old('_resource_id') }}"]');
   if (editButton) {
     editButton.click();
-    @foreach(['name', 'code', 'vehicle_type_id', 'region_id', 'ownership_type', 'supplier_id', 'supplier_price', 'status', 'color', 'codes', 'codee'] as $field)
+    @foreach(['name', 'code', 'vehicle_type_id', 'region_id', 'capacity', 'ownership_type', 'supplier_id', 'supplier_price', 'status', 'color', 'codes', 'codee'] as $field)
     if (document.querySelector('#edit-vehicle-form [name="{{ $field }}"]')) document.querySelector('#edit-vehicle-form [name="{{ $field }}"]').value = @json(old($field));
     @endforeach
     updateVehicleSupplierFields('edit-');

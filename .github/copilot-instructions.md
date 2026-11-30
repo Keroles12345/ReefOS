@@ -1,11 +1,27 @@
 # MarinaX — Repository Engineering Instructions
 
+## Language / اللغة
+- Reply in the language used by the user's latest request. Support both Arabic and English; preserve the language selected by the user for follow-up messages.
+- أجب بلغة أحدث طلب للمستخدم. ادعم العربية والإنجليزية، واستمر باللغة التي يختارها المستخدم في الرسائل التالية.
+
 ## Grounding and Safety
 - Inspect repository files, current behavior, Git status, and project documentation before changing anything.
 - Treat repository evidence as authoritative; do not invent stack, architecture, APIs, schema, or conventions.
 - Preserve existing behavior and user changes. Avoid unrelated edits and dependencies.
 - Never reveal secrets, tokens, credentials, or private data. Do not copy sensitive values into reports.
 - Never use production data or run destructive operations against production.
+
+## Database Connection and Changes
+- The Laravel connection configured through the runtime environment (`DB_CONNECTION`, `DB_HOST`, and `DB_DATABASE`) is the source of truth for application database work. Do not infer the database location from `APP_ENV`; `local` does not prove that the configured database is local.
+- اتصال Laravel المحدد في بيئة التشغيل (`DB_CONNECTION` و`DB_HOST` و`DB_DATABASE`) هو المرجع المعتمد للعمل على قاعدة بيانات التطبيق. لا تستنتج مكان قاعدة البيانات من `APP_ENV`؛ فقيمة `local` لا تثبت أن قاعدة البيانات محلية.
+- Per project owner confirmation, this project's working database is hosted on a server. Use the Laravel-configured database connection for database work; do not assume the SFTP server is the database server or treat SFTP settings as database details.
+- وفقًا لتأكيد مالك المشروع، قاعدة البيانات المستخدمة للمشروع مستضافة على خادم. استخدم اتصال قاعدة البيانات المحدد في Laravel؛ ولا تفترض أن خادم SFTP هو خادم قاعدة البيانات أو أن إعدادات SFTP هي بيانات اتصال قاعدة البيانات.
+- The local SFTP profile is at `.vscode/sftp.json` and is excluded from Git by `/.vscode`. Only consult it for an explicitly authorized SFTP file-transfer task; never print, copy, commit, or send its values. It is not database connection information, and SFTP cannot run Artisan migrations.
+- ملف إعداد SFTP المحلي موجود في `.vscode/sftp.json` وهو مستثنى من Git عبر `/.vscode`. لا تطّلع عليه إلا لمهمة نقل ملفات عبر SFTP ومصرّح بها صراحةً؛ ولا تطبع أو تنسخ أو ترفع أو ترسل قيمه. هذا الملف ليس بيانات اتصال قاعدة البيانات، ولا يمكن لـ SFTP تشغيل ترحيلات Artisan.
+- Before database writes, inspect `php artisan migrate:status` using the intended application environment and confirm the target. Remote or production changes require explicit user approval. Apply only the approved migration/operation, then verify its result; never run destructive production commands.
+- قبل الكتابة إلى قاعدة البيانات، افحص `php artisan migrate:status` باستخدام بيئة التطبيق المقصودة وتأكد من الهدف. تتطلب التغييرات على خادم بعيد أو الإنتاج موافقة صريحة من المستخدم. طبّق الترحيل أو العملية الموافق عليها فقط، ثم تحقّق من النتيجة؛ ولا تشغّل أوامر مدمّرة على الإنتاج.
+- Avoid queries that expose production/customer rows. Prefer schema and migration metadata for verification.
+- تجنّب الاستعلامات التي تكشف سجلات الإنتاج أو العملاء. فضّل التحقق باستخدام المخطط وبيانات الترحيلات.
 
 ## Workflow and Coordination
 - The Manager is the single user-facing orchestrator. Follow the workflow defined in `.github/agents/manager.agent.md`.

@@ -6,15 +6,16 @@ import Sortable from 'sortablejs';
         /* ----------------------------------------------------------
          * Constants & element references
          * ---------------------------------------------------------- */
-        const ASSIGNMENT_TYPES = ['boat', 'vehicle'];
-
         const planner        = document.getElementById('daily-ops');
+        const plannerType    = planner?.dataset.assignmentType;
+        const ASSIGNMENT_TYPES = plannerType && plannerType !== 'all' ? [plannerType] : ['boat', 'vehicle'];
         const operationList  = document.getElementById('operations-list');
         const message        = document.getElementById('planner-message');
         const saveButton     = document.getElementById('save-planner');
         const searchInput    = document.getElementById('operation-search');
         const assignedBadge  = document.getElementById('assigned-counter');
         const csrfToken      = document.querySelector('meta[name="csrf-token"]')?.content;
+        const messages       = planner?.dataset;
 
         let ctrlPressed = false;
 
@@ -65,7 +66,10 @@ import Sortable from 'sortablejs';
             button.type = 'button';
             button.className = REMOVE_BUTTON_CLASS;
             button.textContent = '×';
-            button.setAttribute('aria-label', `Remove operation ${card.dataset.operationId}`);
+            button.setAttribute(
+                'aria-label',
+                messages.removeBookingTemplate.replace(':booking', card.dataset.operationId)
+            );
             topLine.appendChild(button);
         };
 
@@ -86,7 +90,7 @@ import Sortable from 'sortablejs';
             });
 
             document.querySelectorAll('.resource-column[data-capacity]').forEach(column => {
-                const total = [...column.querySelectorAll('.operation-card')]
+                const total = [...column.querySelectorAll('.operation-card:not(.cancelled-operation)')]
                     .reduce((sum, card) => sum + cardPassengers(card), 0);
 
                 const capacity = Number(column.dataset.capacity);
@@ -101,16 +105,19 @@ import Sortable from 'sortablejs';
             return overCapacity;
         };
 
-        const resourceName = (column) => column.querySelector('.resource-heading h3')?.textContent.trim() ?? 'resource';
-
         /** Warns (without blocking) when the column an operation was just added to is over capacity. */
         const warnIfOverCapacity = (column) => {
             const capacity = Number(column.dataset.capacity);
-            const total = [...column.querySelectorAll('.operation-card')]
+            const total = [...column.querySelectorAll('.operation-card:not(.cancelled-operation)')]
                 .reduce((sum, card) => sum + cardPassengers(card), 0);
 
             if (total > capacity) {
-                setMessage(`Warning: ${resourceName(column)} is over capacity (${total}/${capacity}).`, true);
+                setMessage(
+                    messages.messageCapacity
+                        .replace(':total', total)
+                        .replace(':capacity', capacity),
+                    true
+                );
             }
         };
 
@@ -123,7 +130,9 @@ import Sortable from 'sortablejs';
                 ASSIGNMENT_TYPES.some(type => card.classList.contains(`assigned-${type}`))
             ).length;
 
-            assignedBadge.textContent = `${assigned}/${cards.length} assigned`;
+            assignedBadge.textContent = messages.assignedTemplate
+                .replace(':assigned', assigned)
+                .replace(':total', cards.length);
         };
 
         /**
@@ -192,14 +201,13 @@ import Sortable from 'sortablejs';
                 && destinationAllows(event.to, event.dragged),
             onAdd(event) {
                 if (event.item.classList.contains('cancelled-operation')) {
-                    setMessage('Cancelled operations cannot be assigned.', true);
+                    setMessage(messages.messageCancelled, true);
                     event.item.remove();
                     return;
                 }
 
                 if (!destinationAllows(event.to, event.item)) {
-                    const type = event.to.closest('.resource-column')?.dataset.type ?? 'resource';
-                    setMessage(`This operation is already assigned to another ${type}.`, true);
+                    setMessage(messages.messageDuplicate, true);
                     event.item.remove();
                     return;
                 }
@@ -262,7 +270,7 @@ import Sortable from 'sortablejs';
             [...document.querySelectorAll('.resource-column')].flatMap((column) => {
                 const driverId = column.querySelector('.driver-select').value || null;
 
-                return [...column.querySelectorAll('.operation-card')].map((card) => ({
+                return [...column.querySelectorAll('.operation-card:not(.cancelled-operation)')].map((card) => ({
                     operation_id: Number(card.dataset.operationId),
                     type: column.dataset.type,
                     resource_id: Number(column.dataset.resourceId),
@@ -272,7 +280,7 @@ import Sortable from 'sortablejs';
 
         const savePlan = async () => {
             saveButton.disabled = true;
-            setMessage('Saving…');
+            setMessage(messages.messageSaving);
 
             try {
                 const response = await fetch(planner.dataset.saveUrl, {
@@ -284,6 +292,7 @@ import Sortable from 'sortablejs';
                     },
                     body: JSON.stringify({
                         date: planner.dataset.date,
+                        trip_id: planner.dataset.tripId || null,
                         assignments: collectAssignments(),
                     }),
                 });
@@ -291,16 +300,16 @@ import Sortable from 'sortablejs';
                 const data = await response.json();
 
                 if (!response.ok) {
-                    throw new Error(data.message || 'Could not save the plan.');
+                    throw new Error(data.message || messages.messageSaveFailed);
                 }
 
-                setMessage('Plan saved successfully.');
+                setMessage(messages.messageSaved);
             } catch (error) {
-                setMessage(error.message || 'Could not save the plan.', true);
+                setMessage(error.message || messages.messageSaveFailed, true);
             } finally {
                 saveButton.disabled = false;
             }
         };
 
-        saveButton.addEventListener('click', savePlan);
+        saveButton?.addEventListener('click', savePlan);
     })();

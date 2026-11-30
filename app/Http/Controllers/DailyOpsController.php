@@ -7,6 +7,7 @@ use App\Models\Boat_Driver;
 use App\Models\Companies;
 use App\Models\OperationAssignment;
 use App\Models\Vehicle;
+use App\Models\VehicleType;
 use App\Models\Supplier;
 use App\Models\operations;
 use App\Services\StaffRegionAccess;
@@ -17,43 +18,76 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class DailyOpsController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, ?string $assignmentType = null)
     {
+        abort_if($assignmentType !== null && ! in_array($assignmentType, ['boat', 'vehicle'], true), 404);
         $date = Carbon::parse($request->input('date', today()->toDateString()))->toDateString();
+        $selectedTripId = $request->filled('trip_id')
+            ? (int) $request->validate(['trip_id' => ['required', 'integer', 'min:1']])['trip_id']
+            : null;
         $staff = Auth::guard('staff')->user();
         $regionIds = StaffRegionAccess::regionIds($staff);
 
-        $operations = StaffRegionAccess::operationQuery($staff)
+        $dayOperations = StaffRegionAccess::operationQuery($staff)
             ->with(['tripHotel.hotel', 'trip'])
             ->whereDate('trip_date', $date)
             // Remove this line to include non-complete operations in the planner.
             ->whereIn('status', ['complete', 'cancel'])
             ->orderBy('time_pickup')
             ->orderBy('trip_time')
-            ->get()
-            ->keyBy('id');
+            ->get();
+        $trips = StaffRegionAccess::tripQuery($staff)->orderBy('name')->get(['id', 'name']);
+        abort_if($selectedTripId !== null && ! $trips->contains('id', $selectedTripId), 404);
+        if ($selectedTripId !== null) {
+            $dayOperations = $dayOperations->filter(
+                fn (operations $operation): bool => (int) $operation->id_trip === $selectedTripId,
+            );
+        }
+        $operations = $dayOperations->keyBy('id');
 
-        $boats = StaffRegionAccess::boatQuery($staff)->with(['boatDrivers', 'supplier', 'region'])->orderBy('name')->get();
-        $vehicles = StaffRegionAccess::vehicleQuery($staff)->with(['vehicleDrivers.driver', 'region'])->orderBy('name')->get();
+        $boats = $assignmentType === 'vehicle'
+            ? collect()
+            : StaffRegionAccess::boatQuery($staff)->with(['boatDrivers', 'supplier', 'region'])->orderBy('name')->get();
+        $vehicles = $assignmentType === 'boat'
+            ? collect()
+            : StaffRegionAccess::vehicleQuery($staff)->with(['vehicleDrivers.driver', 'region'])->orderBy('name')->get();
         $suppliers = Supplier::query()->where('status', true)->orderBy('name')->get();
+        $vehicleTypes = VehicleType::query()->orderBy('name')->get(['id', 'name']);
         $companies = Companies::query()->where('status', true)->orderBy('name')->get();
         $regions = $staff->regions()->where('regions.is_active', true)->orderBy('regions.name')->get(['regions.id', 'regions.name']);
 
         $assignments = OperationAssignment::query()
             ->whereDate('assign_date', $date)
             ->whereIn('operation_id', $operations->keys())
+            ->when($assignmentType !== null, fn ($query) => $query->where('type', $assignmentType))
             ->get()
             ->groupBy(fn (OperationAssignment $assignment) => $assignment->type . ':' . $assignment->resource_id);
 
-        return view('staff.daily-ops.index', compact('date', 'operations', 'boats', 'vehicles', 'assignments', 'suppliers', 'companies', 'regions'));
+        return view('staff.daily-ops.index', compact(
+            'date',
+            'operations',
+            'boats',
+            'vehicles',
+            'assignments',
+            'suppliers',
+            'vehicleTypes',
+            'companies',
+            'regions',
+            'assignmentType',
+            'trips',
+            'selectedTripId',
+        ));
     }
 
     public function storeBoat(Request $request, OperationRevenueAccountService $revenueAccounts)
     {
         $validated = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'trip_id' => ['nullable', 'integer', 'min:1'],
             'name' => ['required', 'string', 'max:100'],
             'code' => ['required', 'string', 'max:50', Rule::unique('boats', 'code')->where('tenant_id', \App\Support\TenantContext::id())],
             'ownership_type' => ['required', Rule::in(['internal', 'external'])],
@@ -62,6 +96,10 @@ class DailyOpsController extends Controller
             'capacity' => ['required', 'integer', 'min:1'],
             'region_id' => ['required', 'integer', Rule::in(StaffRegionAccess::regionIds(Auth::guard('staff')->user()))],
         ]);
+        $returnDate = $validated['date'] ?? null;
+        $returnTripId = $validated['trip_id'] ?? null;
+        $this->assertAccessibleTripFilter($returnTripId);
+        unset($validated['date'], $validated['trip_id']);
 
         if ($validated['ownership_type'] === 'internal') {
             $validated['supplier_id'] = null;
@@ -75,21 +113,66 @@ class DailyOpsController extends Controller
             $revenueAccounts->ensure('boat', (int) $boat->id, $boat->name, $boat->ownership_type);
         });
 
-        return redirect()->route('daily-ops.index')->with('status', 'Boat added successfully.');
+        return redirect()->route('daily-ops.boats.index', array_filter([
+            'date' => $returnDate,
+            'trip_id' => $returnTripId,
+        ], fn ($value) => $value !== null))->with('status', __('تمت إضافة المركب بنجاح.'));
     }
 
-    public function save(Request $request): JsonResponse
+    public function storeVehicle(Request $request, OperationRevenueAccountService $revenueAccounts)
     {
         $validated = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'trip_id' => ['nullable', 'integer', 'min:1'],
+            'name' => ['required', 'string', 'max:100'],
+            'code' => ['required', 'string', 'max:50', Rule::unique('vehicles', 'code')->where('tenant_id', \App\Support\TenantContext::id())],
+            'vehicle_type_id' => ['required', 'integer', Rule::exists('vehicle_types', 'id')],
+            'ownership_type' => ['required', Rule::in(['internal', 'external'])],
+            'supplier_id' => ['nullable', 'required_if:ownership_type,external', 'integer', Rule::exists('suppliers', 'id')->where('status', true)->where('tenant_id', \App\Support\TenantContext::id())],
+            'supplier_price' => ['nullable', 'required_if:ownership_type,external', 'numeric', 'min:0'],
+            'capacity' => ['nullable', 'integer', 'min:1'],
+            'region_id' => ['required', 'integer', Rule::in(StaffRegionAccess::regionIds(Auth::guard('staff')->user()))],
+            'color' => ['nullable', 'string', 'max:50'],
+            'codes' => ['nullable', 'string', 'max:50'],
+            'codee' => ['nullable', 'string', 'max:50'],
+        ]);
+        $returnDate = $validated['date'] ?? null;
+        $returnTripId = $validated['trip_id'] ?? null;
+        $this->assertAccessibleTripFilter($returnTripId);
+        $validated['capacity'] = $validated['capacity'] ?? 20;
+        unset($validated['date'], $validated['trip_id']);
+
+        if ($validated['ownership_type'] === 'internal') {
+            $validated['supplier_id'] = null;
+            $validated['supplier_price'] = null;
+        }
+
+        DB::transaction(function () use ($validated, $revenueAccounts): void {
+            $vehicle = Vehicle::create($validated + ['status' => 'active', 'created_at' => now()]);
+            $revenueAccounts->ensure('vehicle', (int) $vehicle->id, $vehicle->name, $vehicle->ownership_type);
+        });
+
+        return redirect()->route('daily-ops.vehicles.index', array_filter([
+            'date' => $returnDate,
+            'trip_id' => $returnTripId,
+        ], fn ($value) => $value !== null))->with('status', __('تمت إضافة السيارة بنجاح.'));
+    }
+
+    public function save(Request $request, ?string $assignmentType = null): JsonResponse
+    {
+        abort_if($assignmentType !== null && ! in_array($assignmentType, ['boat', 'vehicle'], true), 404);
+        $validated = $request->validate([
             'date' => ['required', 'date_format:Y-m-d'],
+            'trip_id' => ['nullable', 'integer', 'min:1'],
             'assignments' => ['present', 'array'],
             'assignments.*.operation_id' => ['required', 'integer'],
-            'assignments.*.type' => ['required', Rule::in(['boat', 'vehicle'])],
+            'assignments.*.type' => ['required', Rule::in($assignmentType ? [$assignmentType] : ['boat', 'vehicle'])],
             'assignments.*.resource_id' => ['required', 'integer'],
             'assignments.*.driver_id' => ['nullable', 'integer'],
         ]);
 
         $date = $validated['date'];
+        $tripId = isset($validated['trip_id']) ? (int) $validated['trip_id'] : null;
         $rows = $validated['assignments'];
 
         // Validate resource/driver relationships before modifying the existing plan.
@@ -102,7 +185,7 @@ class DailyOpsController extends Controller
                 ->where('operations.id', $row['operation_id'])
                 ->first(['operations.id', 'trips.region_id']);
             if (! $operation) {
-                return response()->json(['message' => 'One of the selected operations is outside your assigned regions.'], 422);
+                return response()->json(['message' => __('إحدى العمليات المحددة خارج المناطق المسموح لك بها.')], 422);
             }
 
             $resourceQuery = $resourceModel::whereKey($row['resource_id']);
@@ -113,7 +196,7 @@ class DailyOpsController extends Controller
                 $resourceQuery->where('status', 'active');
             }
             if (! $resourceQuery->exists()) {
-                return response()->json(['message' => 'One of the selected resources no longer exists.'], 422);
+                return response()->json(['message' => __('أحد الموارد المحددة لم يعد متاحًا.')], 422);
             }
 
             $driverIsAttached = $row['type'] === 'boat'
@@ -128,15 +211,16 @@ class DailyOpsController extends Controller
                     ->exists();
 
             if ($driverId !== null && ! $driverIsAttached) {
-                return response()->json(['message' => 'A selected driver is not assigned to that resource.'], 422);
+                return response()->json(['message' => __('السائق المحدد غير مرتبط بهذا المورد.')], 422);
             }
+
         }
 
         $hasDuplicate = collect($rows)->countBy(
             fn (array $row) => implode(':', [$row['operation_id'], $row['type'], $row['resource_id']])
         )->contains(fn (int $count) => $count > 1);
         if ($hasDuplicate) {
-            return response()->json(['message' => 'An operation cannot be added twice to the same resource.'], 422);
+            return response()->json(['message' => __('لا يمكن إضافة العملية نفسها أكثر من مرة إلى المورد نفسه.')], 422);
         }
 
         $operationIds = collect($rows)->pluck('operation_id')->unique();
@@ -145,28 +229,41 @@ class DailyOpsController extends Controller
             ->whereIn('id', $operationIds)
             ->whereDate('trip_date', $date)
             ->where('status', 'complete')
+            ->when($tripId !== null, fn ($query) => $query->where('id_trip', $tripId))
             ->count();
 
         if ($validOperationCount !== $operationIds->count()) {
-            return response()->json(['message' => 'One or more operations are not available for the selected date.'], 422);
+            return response()->json(['message' => __('إحدى العمليات أو أكثر غير متاحة في التاريخ المحدد.')], 422);
         }
 
-        $scopedOperationIds = StaffRegionAccess::operationQuery($staff)
+        $accessibleOperationIds = StaffRegionAccess::operationQuery($staff)
             ->whereDate('trip_date', $date)
             ->whereIn('status', ['complete', 'cancel'])
+            ->when($tripId !== null, fn ($query) => $query->where('operations.id_trip', $tripId))
+            ->pluck('operations.id');
+        if ($tripId !== null && $accessibleOperationIds->isEmpty()) {
+            return response()->json(['message' => __('الرحلة المحددة غير متاحة في هذا التاريخ.')], 422);
+        }
+        $replacementOperationIds = StaffRegionAccess::operationQuery($staff)
+            ->whereDate('trip_date', $date)
+            ->where('status', 'complete')
+            ->when($tripId !== null, fn ($query) => $query->where('operations.id_trip', $tripId))
             ->pluck('operations.id');
 
-        DB::transaction(function () use ($date, $rows, $scopedOperationIds) {
+        DB::transaction(function () use ($date, $rows, $accessibleOperationIds, $replacementOperationIds, $assignmentType) {
             operations::query()
-                ->whereIn('id', $scopedOperationIds)
+                ->whereIn('id', $accessibleOperationIds)
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get(['id']);
 
-            DB::table('operation_assignments')
+            $assignmentsQuery = \App\Support\TenantDatabase::table('operation_assignments')
                 ->whereDate('assign_date', $date)
-                ->whereIn('operation_id', $scopedOperationIds)
-                ->delete();
+                ->whereIn('operation_id', $replacementOperationIds);
+            if ($assignmentType !== null) {
+                $assignmentsQuery->where('type', $assignmentType);
+            }
+            $assignmentsQuery->delete();
 
             if ($rows !== []) {
                 $now = now();
@@ -183,5 +280,12 @@ class DailyOpsController extends Controller
         });
 
         return response()->json(['ok' => true]);
+    }
+
+    private function assertAccessibleTripFilter(?int $tripId): void
+    {
+        if ($tripId !== null && ! StaffRegionAccess::tripQuery(Auth::guard('staff')->user())->whereKey($tripId)->exists()) {
+            throw ValidationException::withMessages(['trip_id' => __('الرحلة المحددة غير متاحة.')]);
+        }
     }
 }

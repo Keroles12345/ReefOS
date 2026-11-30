@@ -9,7 +9,7 @@
            [&.capacity-exceeded]:border-red-300 [&.capacity-exceeded]:ring-1 [&.capacity-exceeded]:ring-red-200
            {{ $type }}-column"
     data-type="{{ $type }}" data-resource-id="{{ $resource->id }}" data-region-id="{{ $resource->region_id }}"
-    @if ($type === 'boat' && $resource->capacity > 0) data-capacity="{{ $resource->capacity }}" @endif>
+    @if ($resource->capacity > 0) data-capacity="{{ $resource->capacity }}" @endif>
 
     <div class="h-1 {{ $type === 'boat' ? 'bg-sky-500' : 'bg-amber-500' }}"></div>
 
@@ -25,26 +25,26 @@
                 </span>
                 <h3 class="truncate text-sm font-semibold text-slate-900">{{ $resource->name }}</h3>
             </div>
-            <span class="text-[10px] text-slate-500">{{ $resource->region?->name ?? 'No region' }}</span>
+            <span class="text-[10px] text-slate-500">{{ $resource->region?->name ?? __('بدون منطقة') }}</span>
             @if ($type === 'boat')
                 <span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $resource->ownership_type === 'external' ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-600' }}">
-                    {{ $resource->ownership_type === 'external' ? 'External' : 'Internal' }}
+                    {{ $resource->ownership_type === 'external' ? __('خارجي') : __('داخلي') }}
                 </span>
             @endif
-            @if ($type === 'boat' && $resource->capacity > 0)
+            @if ($resource->capacity > 0)
                 <span class="capacity-counter whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600
                              group-[.capacity-exceeded]:bg-red-100 group-[.capacity-exceeded]:text-red-700">0/{{ $resource->capacity }}</span>
             @endif
         </div>
 
-        <label class="sr-only" for="driver-{{ $type }}-{{ $resource->id }}">Driver for {{ $resource->name }}</label>
+        <label class="sr-only" for="driver-{{ $type }}-{{ $resource->id }}">{{ __('سائق المورد') }} {{ $resource->name }}</label>
         <select id="driver-{{ $type }}-{{ $resource->id }}"
             class="driver-select w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-700 shadow-sm transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20">
-            <option value="">No driver selected</option>
+            <option value="">{{ __('لم يتم اختيار سائق') }}</option>
             @foreach ($drivers as $resourceDriver)
                 @php($driverId = $type === 'boat' ? $resourceDriver->id : $resourceDriver->driver_id)
                 <option value="{{ $driverId }}" @selected((int) $selectedDriverId === (int) $driverId)>
-                    {{ $resourceDriver->driver?->name ?? $resourceDriver->name ?? 'Unnamed driver' }}
+                    {{ $resourceDriver->driver?->name ?? $resourceDriver->name ?? __('سائق غير معروف') }}
                 </option>
             @endforeach
         </select>
@@ -52,9 +52,9 @@
 
     <div class="relative">
         <p class="drop-hint pointer-events-none absolute inset-2 grid place-items-center rounded-lg border border-dashed border-slate-200 px-4 text-center text-xs text-slate-400 {{ $columnAssignments->isNotEmpty() ? 'hidden' : '' }}">
-            Drag a booking here
+            {{ __('اسحب الحجز إلى هنا') }}
         </p>
-        <div class="assignment-list relative min-h-[120px] space-y-2 p-2" aria-label="{{ $resource->name }} assignments">
+        <div class="assignment-list relative min-h-[120px] space-y-2 p-2" aria-label="{{ __('توزيعات') }} {{ $resource->name }}">
             @foreach ($columnAssignments as $assignment)
                 @if ($operation = $operations->get($assignment->operation_id))
                     @include('staff.daily-ops.partials.card', ['operation' => $operation, 'showRemove' => true, 'assignmentType' => $type])

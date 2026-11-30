@@ -27,8 +27,11 @@
                     </a>
                 @endsystemPermission
                 @systemPermission('daily_operations', 'view')
-                <a href="{{ route('daily-ops.index') }}" class="{{ request()->routeIs('daily-ops.*') ? 'active' : '' }}">
-                    <span class="staff-nav-icon">📋</span>{{ __('العمليات اليومية') }}
+                <a href="{{ route('daily-ops.boats.index') }}" class="{{ request()->routeIs('daily-ops.boats.*') ? 'active' : '' }}">
+                    <span class="staff-nav-icon">⛵</span>{{ __('توزيع العمليات - المراكب') }}
+                </a>
+                <a href="{{ route('daily-ops.vehicles.index') }}" class="{{ request()->routeIs('daily-ops.vehicles.*') ? 'active' : '' }}">
+                    <span class="staff-nav-icon">🚐</span>{{ __('توزيع العمليات - السيارات والأتوبيسات') }}
                 </a>
                 @endsystemPermission
                 @systemPermission('operation_assignments', 'view')

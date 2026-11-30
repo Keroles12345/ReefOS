@@ -48,12 +48,16 @@ class DashboardLocaleTest extends TestCase
             'views/admin/pages/accounts.blade.php',
             'views/admin/pages/accounts_tree.blade.php',
             'views/admin/pages/dashboard.blade.php',
+            'views/admin/pages/vehicles.blade.php',
             'views/staff/main.blade.php',
             'views/staff/layout/head.blade.php',
             'views/staff/layout/navbar.blade.php',
             'views/staff/layout/sidebar.blade.php',
             'views/staff/index.blade.php',
             'views/staff/operation-assignments/index.blade.php',
+            'views/staff/daily-ops/index.blade.php',
+            'views/staff/daily-ops/partials/resource-column.blade.php',
+            'views/staff/daily-ops/partials/card.blade.php',
             'views/superadmin/layout.blade.php',
             'views/superadmin/tenants/index.blade.php',
             'views/shared/dashboard-translations.blade.php',
@@ -129,6 +133,34 @@ BLADE;
         $this->assertSame('accounts', $translations['حسابات']);
         $this->assertSame('Edit account details', $translations['تعديل تفاصيل الشركة']);
         $this->assertSame('Unable to load account tree data', $translations['تعذر تحميل بيانات شجرة الحسابات']);
+    }
+
+    public function test_daily_operation_planner_translations_support_arabic_and_english(): void
+    {
+        $originalLocale = app()->getLocale();
+
+        try {
+            app()->setLocale('en');
+            $this->assertSame('Daily Boat Assignments', __('توزيع العمليات اليومية للمراكب'));
+            $this->assertSame('Daily Vehicle Assignments', __('توزيع العمليات اليومية للسيارات'));
+            $this->assertSame('Boat Operation Assignments', __('توزيع العمليات - المراكب'));
+            $this->assertSame('Vehicle Operation Assignments', __('توزيع العمليات - السيارات والأتوبيسات'));
+            $this->assertSame('Save Plan', __('حفظ التوزيع'));
+            $this->assertSame('All Trips', __('كل الرحلات'));
+            $this->assertSame('2 of 5 bookings assigned', __('تم توزيع :assigned من :total حجز', ['assigned' => 2, 'total' => 5]));
+            $this->assertSame('Cancelled operations cannot be assigned.', __('لا يمكن توزيع عملية ملغاة.'));
+
+            app()->setLocale('ar');
+            $this->assertSame('توزيع العمليات اليومية للمراكب', __('توزيع العمليات اليومية للمراكب'));
+            $this->assertSame('توزيع العمليات اليومية للسيارات', __('توزيع العمليات اليومية للسيارات'));
+            $this->assertSame('توزيع العمليات - المراكب', __('توزيع العمليات - المراكب'));
+            $this->assertSame('توزيع العمليات - السيارات والأتوبيسات', __('توزيع العمليات - السيارات والأتوبيسات'));
+            $this->assertSame('حفظ التوزيع', __('حفظ التوزيع'));
+            $this->assertSame('تم توزيع 2 من 5 حجز', __('تم توزيع :assigned من :total حجز', ['assigned' => 2, 'total' => 5]));
+            $this->assertSame('لا يمكن توزيع عملية ملغاة.', __('لا يمكن توزيع عملية ملغاة.'));
+        } finally {
+            app()->setLocale($originalLocale);
+        }
     }
 
     public function test_dashboard_blade_text_and_javascript_literals_are_translated_at_compile_time(): void

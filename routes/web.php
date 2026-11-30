@@ -87,6 +87,20 @@ Route::middleware(['StaffSales', 'system-permission'])->group(function () {
    Route::get('/ticket/{ticket}/download', [StaffOperations::class, 'ticketDownloadPage'])
     ->name('operation.ticket.download');
 Route::get('/daily-ops', [DailyOpsController::class, 'index'])->name('daily-ops.index');
+Route::get('/daily-ops/boats', [DailyOpsController::class, 'index'])
+    ->defaults('assignmentType', 'boat')
+    ->name('daily-ops.boats.index');
+Route::post('/daily-ops/boats/save', [DailyOpsController::class, 'save'])
+    ->defaults('assignmentType', 'boat')
+    ->name('daily-ops.boats.save');
+Route::get('/daily-ops/vehicles', [DailyOpsController::class, 'index'])
+    ->defaults('assignmentType', 'vehicle')
+    ->name('daily-ops.vehicles.index');
+Route::post('/daily-ops/vehicles/save', [DailyOpsController::class, 'save'])
+    ->defaults('assignmentType', 'vehicle')
+    ->name('daily-ops.vehicles.save');
+Route::post('/daily-ops/vehicles', [DailyOpsController::class, 'storeVehicle'])
+    ->name('daily-ops.vehicles.store');
 Route::resource('/operation-assignments', OperationAssignmentController::class)->except(['show'])->parameters(['operation-assignments' => 'operationAssignment']);
 Route::post('/operation-assignments/post-to-accounting', [OperationAssignmentController::class, 'postToAccounting'])->name('operation-assignments.post-to-accounting');
 Route::post('/daily-ops/boats', [DailyOpsController::class, 'storeBoat'])->name('daily-ops.boats.store');

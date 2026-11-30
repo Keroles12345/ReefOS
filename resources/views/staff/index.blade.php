@@ -15,7 +15,8 @@
 
     <div class="quick-actions reef-page-actions">
         @systemPermission('daily_operations', 'view')
-        <a href="{{ route('daily-ops.index') }}" class="btn btn-teal">📋 {{ __('العمليات اليومية') }}</a>
+        <a href="{{ route('daily-ops.boats.index') }}" class="btn btn-teal">⛵ {{ __('توزيع العمليات - المراكب') }}</a>
+        <a href="{{ route('daily-ops.vehicles.index') }}" class="btn btn-teal">🚐 {{ __('توزيع العمليات - السيارات والأتوبيسات') }}</a>
         @endsystemPermission
         @systemPermission('operations', 'view')
             <a href="{{ route('operatoins.dashboard') }}" class="btn btn-gold">🧭 {{ __('اختيار الرحلة') }}</a>

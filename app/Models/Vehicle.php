@@ -17,6 +17,7 @@ class Vehicle extends Model
 
     protected $fillable = [
         'name',
+        'capacity',
         'region_id',
         'code',
         'status',
@@ -32,8 +33,13 @@ class Vehicle extends Model
         'codee',
     ];
 
+    protected $attributes = [
+        'capacity' => 20,
+    ];
+
     protected $casts = [
         'created_at' => 'datetime',
+        'capacity' => 'integer',
         'supplier_price' => 'decimal:2',
     ];
 
