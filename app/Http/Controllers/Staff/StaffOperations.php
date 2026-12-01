@@ -330,6 +330,7 @@ class StaffOperations extends Controller
                 'hotel_id' => ['nullable', 'integer', 'tenant_exists:trips_hotels,id'],
                 'hotel_name' => ['nullable', 'string', 'max:255'],
                 'pick_time' => ['nullable', 'date_format:H:i'],
+                'without_hotel' => ['nullable', 'boolean'],
 
                 'currency_id' => [
                     'required',
@@ -376,10 +377,19 @@ class StaffOperations extends Controller
                     ? (int) $validated['hotel_id']
                     : null;
                 $customHotelName = trim((string) ($validated['hotel_name'] ?? ''));
+                $withoutHotel = (bool) ($validated['without_hotel'] ?? false);
                 $staff = Auth::guard('staff')->user();
                 $hasCustomHotelName = Schema::hasColumn('operations', 'custom_hotel_name');
 
-                if ($hotelId !== null) {
+                if ($withoutHotel) {
+                    $hotelId = null;
+                    $customHotelName = '';
+                    if (! StaffRegionAccess::canAccessTrip((int) $operation->id_trip, $staff)) {
+                        throw ValidationException::withMessages([
+                            'hotel_name' => 'الرحلة المحددة لا تتبع إحدى المناطق المصرح بها لحسابك.',
+                        ]);
+                    }
+                } elseif ($hotelId !== null) {
                     if (! StaffRegionAccess::canAccessTripHotel(
                         $hotelId,
                         (int) $operation->id_trip,

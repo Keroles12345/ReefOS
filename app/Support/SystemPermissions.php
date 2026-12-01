@@ -46,6 +46,9 @@ final class SystemPermissions
         'hotels' => ['label' => 'الفنادق', 'actions' => ['view', 'create', 'update', 'delete']],
         'trip_hotels' => ['label' => 'ربط الرحلات بالفنادق', 'actions' => ['view', 'create', 'update', 'delete']],
         'suppliers' => ['label' => 'الموردون', 'actions' => ['view', 'create', 'update', 'delete']],
+        'supplier_accounts' => ['label' => 'حسابات الموردين', 'actions' => ['view', 'update']],
+        'supplier_transactions' => ['label' => 'حركات الموردين', 'actions' => ['view', 'create', 'update']],
+        'supplier_statements' => ['label' => 'كشوف حساب الموردين', 'actions' => ['view']],
         'companies' => ['label' => 'الشركات والعملاء', 'actions' => ['view', 'create', 'update', 'delete']],
         'extras' => ['label' => 'الخدمات الإضافية', 'actions' => ['view', 'create', 'update', 'delete']],
         'company_prices' => ['label' => 'أسعار الشركات', 'actions' => ['view', 'create', 'update', 'delete']],
@@ -226,7 +229,17 @@ final class SystemPermissions
             return 'reports';
         }
         if (str_starts_with($uri, 'operation-resources/')) {
-            $resource = explode('/', substr($uri, strlen('operation-resources/')))[0];
+            $resourcePath = substr($uri, strlen('operation-resources/'));
+            if (preg_match('#^suppliers/[^/]+/statement(?:/|$)#', $resourcePath)) {
+                return 'supplier_statements';
+            }
+            if (preg_match('#^suppliers/[^/]+/transactions(?:/|$)#', $resourcePath)) {
+                return 'supplier_transactions';
+            }
+            if (preg_match('#^suppliers/[^/]+/account$#', $resourcePath)) {
+                return 'supplier_accounts';
+            }
+            $resource = explode('/', $resourcePath)[0];
 
             return [
                 'trips' => 'trips',
@@ -257,7 +270,8 @@ final class SystemPermissions
             return 'create';
         }
         if (str_ends_with($name, '.update') || str_ends_with($name, '.save')
-            || str_ends_with($name, '.edit') || str_contains($name, '.restore')) {
+            || str_ends_with($name, '.edit') || str_contains($name, '.restore')
+            || str_ends_with($name, '.reverse') || str_ends_with($name, '.link-account')) {
             return 'update';
         }
         if ($name === 'create.operations' || $name === 'save.operations') {

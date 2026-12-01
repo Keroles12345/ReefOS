@@ -36,11 +36,6 @@ class StaffRegionAccess
             ->where(function ($query) use ($regionIds, $hasCustomHotelName) {
                 $query->where(function ($query) use ($hasCustomHotelName) {
                     $query->whereNull('scoped_operations.trip_hotel_id');
-
-                    if ($hasCustomHotelName) {
-                        $query->whereNotNull('scoped_operations.custom_hotel_name')
-                            ->whereRaw("TRIM(scoped_operations.custom_hotel_name) <> ''");
-                    }
                 })->orWhere(function ($query) use ($regionIds) {
                     $query->whereColumn('scoped_trip_hotels.trip_id', 'scoped_operations.id_trip')
                         ->where('scoped_trip_hotels.status', true)

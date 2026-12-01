@@ -642,11 +642,21 @@
                             Hotel &amp; Pickup
                         </h3>
                     </div>
+                    <button
+                        type="button"
+                        id="without-hotel-toggle"
+                        class="ml-auto inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-black text-slate-700 transition hover:border-slate-400 hover:bg-slate-100"
+                        aria-pressed="{{ old('without_hotel') ? 'true' : 'false' }}"
+                    >
+                        <span id="without-hotel-icon">○</span>
+                        بدون فندق وبيك اب
+                    </button>
+                    <input type="hidden" name="without_hotel" id="without_hotel" value="{{ old('without_hotel') ? '1' : '0' }}">
 
                 </div>
 
 
-                <div class="grid grid-cols-1 gap-2 md:grid-cols-12">
+                <div id="hotel-pickup-fields" class="grid grid-cols-1 gap-2 md:grid-cols-12">
 
                     {{-- Hotel --}}
                     <div class="md:col-span-6">
@@ -1188,10 +1198,44 @@
         const hotelName = document.getElementById('hotel_name');
         const hotelId = document.getElementById('hotel_id');
         const pickupTime = document.getElementById('pick_time');
+        const withoutHotel = document.getElementById('without_hotel');
+        const withoutHotelToggle = document.getElementById('without-hotel-toggle');
+        const withoutHotelIcon = document.getElementById('without-hotel-icon');
+        const hotelPickupFields = document.getElementById('hotel-pickup-fields');
 
         const hotelOptions = document.querySelectorAll(
             '#hotel-options option'
         );
+
+        function syncWithoutHotel() {
+            const enabled = withoutHotel && withoutHotel.value === '1';
+
+            if (withoutHotelToggle) {
+                withoutHotelToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+                withoutHotelToggle.classList.toggle('border-rose-400', enabled);
+                withoutHotelToggle.classList.toggle('bg-rose-50', enabled);
+                withoutHotelToggle.classList.toggle('text-rose-800', enabled);
+                if (withoutHotelIcon) withoutHotelIcon.textContent = enabled ? '✓' : '○';
+            }
+
+            if (hotelPickupFields) {
+                hotelPickupFields.classList.toggle('hidden', enabled);
+            }
+
+            if (enabled) {
+                if (hotelName) hotelName.value = '';
+                if (hotelId) hotelId.value = '';
+                if (pickupTime) pickupTime.value = '';
+            }
+        }
+
+        if (withoutHotelToggle) {
+            withoutHotelToggle.addEventListener('click', function () {
+                withoutHotel.value = withoutHotel.value === '1' ? '0' : '1';
+                syncWithoutHotel();
+            });
+        }
+        syncWithoutHotel();
 
         if (hotelName) {
 

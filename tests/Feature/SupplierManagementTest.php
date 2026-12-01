@@ -91,6 +91,7 @@ class SupplierManagementTest extends TestCase
         $this->grantAllSystemPermissions($admin);
 
         $this->actingAs($admin, 'admin')
+            ->withSession(['locale' => 'ar'])
             ->get(route('accounting.suppliers'))
             ->assertOk()
             ->assertSee('إدارة الموردين');

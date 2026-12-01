@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -37,6 +38,19 @@ class DailyOpsController extends Controller
             ->whereDate('trip_date', $date)
             // Remove this line to include non-complete operations in the planner.
             ->whereIn('status', ['complete', 'cancel'])
+            ->when(
+                $assignmentType === 'vehicle',
+                fn ($query) => $query->where(function ($hotelQuery) {
+                    $hotelQuery->whereNotNull('operations.trip_hotel_id')
+                        ->when(
+                            Schema::hasColumn('operations', 'custom_hotel_name'),
+                            fn ($query) => $query->orWhere(function ($customHotelQuery) {
+                                $customHotelQuery->whereNotNull('operations.custom_hotel_name')
+                                    ->where('operations.custom_hotel_name', '!=', '');
+                            })
+                        );
+                })
+            )
             ->orderBy('time_pickup')
             ->orderBy('trip_time')
             ->get();
@@ -180,12 +194,23 @@ class DailyOpsController extends Controller
             $resourceModel = $row['type'] === 'boat' ? Boat::class : Vehicle::class;
             $driverId = $row['driver_id'] ?? null;
             $staff = Auth::guard('staff')->user();
+            $operationColumns = ['operations.id', 'operations.trip_hotel_id', 'trips.region_id'];
+            if (Schema::hasColumn('operations', 'custom_hotel_name')) {
+                $operationColumns[] = 'operations.custom_hotel_name';
+            }
             $operation = StaffRegionAccess::operationQuery($staff)
                 ->join('trips', 'trips.id', '=', 'operations.id_trip')
                 ->where('operations.id', $row['operation_id'])
-                ->first(['operations.id', 'trips.region_id']);
+                ->first($operationColumns);
             if (! $operation) {
                 return response()->json(['message' => __('إحدى العمليات المحددة خارج المناطق المسموح لك بها.')], 422);
+            }
+            if (
+                $row['type'] === 'vehicle'
+                && empty($operation->trip_hotel_id)
+                && trim((string) $operation->custom_hotel_name) === ''
+            ) {
+                return response()->json(['message' => __('لا يمكن توزيع سيارة على حجز بدون فندق وبيك اب.')], 422);
             }
 
             $resourceQuery = $resourceModel::whereKey($row['resource_id']);

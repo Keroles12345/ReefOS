@@ -1,6 +1,9 @@
 @php
-    $pickup = $operation->time_pickup ?: ($operation->trip_time ?: '—');
-    $hotelName = $operation->custom_hotel_name ?: ($operation->tripHotel?->hotel?->name ?? '?');
+    $hasHotel = ! empty($operation->trip_hotel_id) || filled($operation->custom_hotel_name);
+    $pickup = $hasHotel ? ($operation->time_pickup ?: ($operation->trip_time ?: '—')) : '—';
+    $hotelName = $hasHotel
+        ? ($operation->custom_hotel_name ?: ($operation->tripHotel?->hotel?->name ?? '?'))
+        : 'بدون فندق';
     $pax    = (int) $operation->adults + (int) $operation->children;
     $isCancelled = strtolower(trim((string) ($operation->status ?? ''))) === 'cancel';
 @endphp
@@ -20,7 +23,7 @@
     data-active="{{ $isCancelled ? '0' : '1' }}"
     data-adults="{{ (int) $operation->adults }}"
     data-children="{{ (int) $operation->children }}"
-    data-search="{{ \Illuminate\Support\Str::lower('#' . $operation->booking_id . ' ' . ($operation->trip?->name ?? '') . ' ' . $hotelName . ' ' . ($operation->time_pickup ?: $operation->trip_time ?: '')) }}">
+    data-search="{{ \Illuminate\Support\Str::lower('#' . $operation->booking_id . ' ' . ($operation->trip?->name ?? '') . ' ' . $hotelName . ' ' . ($hasHotel ? ($operation->time_pickup ?: $operation->trip_time ?: '') : '')) }}">
 
     <div class="card-topline flex items-center justify-between gap-2">
         <strong class="whitespace-nowrap text-sm font-semibold text-slate-900">{{ __('حجز #:booking', ['booking' => $operation->booking_id]) }}</strong>
@@ -38,7 +41,7 @@
         <div class="flex items-center justify-between gap-2">
             <span class="flex items-center gap-1.5">
                 <svg class="h-3.5 w-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                <span class="sr-only">{{ __('موعد الالتقاط:') }}</span>{{ $operation->time_pickup ?: ($operation->trip_time ?: '?') }}
+                <span class="sr-only">{{ __('موعد الالتقاط:') }}</span>{{ $pickup }}
             </span>
             <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{{ (int) $operation->adults + (int) $operation->children }} {{ __('راكب') }}</span>
         </div>

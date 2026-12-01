@@ -1,8 +1,25 @@
-@php($seenOperationIds = $previousOperationId ? [(int) $previousOperationId] : [])
+@php
+    $seenOperationIds = $previousOperationId ? [(int) $previousOperationId] : [];
+@endphp
 @foreach($assignments as $assignment)
-    @php($isFirstAssignment = !in_array((int) $assignment->operation_id, $seenOperationIds, true))
-    @php($isExternalOperation = in_array((int) $assignment->operation_id, $externalOperationIds, true))
-    @if($isFirstAssignment) @php($seenOperationIds[] = (int) $assignment->operation_id) @endif
+    @php
+        $isFirstAssignment = !in_array((int) $assignment->operation_id, $seenOperationIds, true);
+        $isExternalOperation = in_array((int) $assignment->operation_id, $externalOperationIds, true);
+    @endphp
+    @php
+        $operationAmount = (float) $assignment->totalamount;
+        $operationBaseAmount = (float) $assignment->amount_total;
+        $paidRatio = $operationBaseAmount > 0
+            ? min(max((float) $assignment->amount_paid / $operationBaseAmount, 0), 1)
+            : 0;
+        $paidAmount = round($operationAmount * $paidRatio, 2);
+        $remainingAmount = round($operationAmount - $paidAmount, 2);
+    @endphp
+    @if($isFirstAssignment)
+        @php
+            $seenOperationIds[] = (int) $assignment->operation_id;
+        @endphp
+    @endif
     <tr class="hover:bg-slate-50/70">
         <td class="px-5 py-4">
             @if($isFirstAssignment && !$assignment->accounting_entry_id && $assignment->operation_status === 'complete' && (float) $assignment->totalamount > 0)
@@ -32,7 +49,11 @@
         </td>
         <td class="px-5 py-4 text-slate-700">{{ $driverNames[$assignment->type][$assignment->driver_id] ?? 'Not assigned' }}</td>
         <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $assignment->assign_date->format('M j, Y') }}</td>
-        <td class="whitespace-nowrap px-5 py-4 text-right font-semibold text-slate-800">{{ number_format((float) $assignment->totalamount, 2) }} <span class="text-xs font-normal text-slate-500">EGP</span></td>
+        <td class="whitespace-nowrap px-5 py-4 text-right">
+            <span class="block font-semibold text-slate-800">{{ number_format($operationAmount, 2) }} <span class="text-xs font-normal text-slate-500">EGP</span></span>
+            <span class="mt-1 block text-xs text-emerald-700">مدفوع: {{ number_format($paidAmount, 2) }}</span>
+            <span class="block text-xs text-amber-700">متبقي: {{ number_format($remainingAmount, 2) }}</span>
+        </td>
         <td class="px-5 py-4">
             @if($assignment->accounting_entry_id)
                 <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">مرحّلة</span>
@@ -45,6 +66,22 @@
                 <span class="text-xs text-slate-500">العملية غير مكتملة</span>
             @else
                 <span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">بانتظار المراجعة</span>
+                @if($remainingAmount > 0)
+                    <label class="mt-2 block text-[11px] font-semibold text-slate-600">
+                        تحصيل عند التأكيد والترحيل
+                        <input
+                            type="number"
+                            name="collected_amounts[{{ $assignment->operation_id }}]"
+                            form="accounting-form"
+                            value="0"
+                            min="0"
+                            max="{{ $remainingAmount }}"
+                            step="0.01"
+                            inputmode="decimal"
+                            class="mt-1 block w-28 rounded-lg border-slate-300 text-sm text-slate-800 focus:border-teal-600 focus:ring-teal-600"
+                        >
+                    </label>
+                @endif
             @endif
         </td>
         <td class="whitespace-nowrap px-5 py-4">

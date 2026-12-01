@@ -15,6 +15,7 @@ final class TenantDatabase
         'companies',
         'customers',
         'suppliers',
+        'supplier_transactions',
         'trips',
         'hotels',
         'trips_hotels',

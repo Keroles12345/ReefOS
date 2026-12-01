@@ -20,12 +20,19 @@ class accounts extends Model
         'is_system',
         'is_cashbox',
         'is_active',
+        'parent_account_id',
+        'is_supplier_payables_parent',
+        'is_supplier_payables_parent_generated',
+        'is_supplier_account',
     ];
 
     protected $casts = [
         'is_system' => 'boolean',
         'is_cashbox' => 'boolean',
         'is_active' => 'boolean',
+        'is_supplier_payables_parent' => 'boolean',
+        'is_supplier_payables_parent_generated' => 'boolean',
+        'is_supplier_account' => 'boolean',
     ];
 
 }

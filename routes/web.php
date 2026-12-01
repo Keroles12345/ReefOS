@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\CompanyStatementController;
 use App\Http\Controllers\Admin\OperationResourcesController;
 use App\Http\Controllers\Admin\TripHotelReportController;
+use App\Http\Controllers\Admin\SupplierAccountingController;
 use App\Http\Controllers\Admin\UserPermissionController;
 use App\Http\Controllers\Staff\StaffAuthController;
 use App\Http\Controllers\Staff\StaffController;
@@ -251,6 +252,18 @@ Route::middleware(['admin', 'system-permission'])->group(function(){
      Route::post('/operation-resources/suppliers', [OperationResourcesController::class, 'storeSupplier'])->name('accounting.suppliers.store');
      Route::put('/operation-resources/suppliers/{supplier}', [OperationResourcesController::class, 'updateSupplier'])->name('accounting.suppliers.update');
      Route::delete('/operation-resources/suppliers/{supplier}', [OperationResourcesController::class, 'archiveSupplier'])->name('accounting.suppliers.destroy');
+     Route::post('/operation-resources/suppliers/{supplier}/account', [SupplierAccountingController::class, 'linkAccount'])
+         ->name('accounting.suppliers.link-account');
+     Route::get('/operation-resources/suppliers/{supplier}/statement', [SupplierAccountingController::class, 'statement'])
+         ->name('accounting.suppliers.statement');
+     Route::get('/operation-resources/suppliers/{supplier}/statement/export.xlsx', [SupplierAccountingController::class, 'exportStatement'])
+         ->name('accounting.suppliers.statement.export');
+     Route::get('/operation-resources/suppliers/{supplier}/transactions/create/{type}', [SupplierAccountingController::class, 'createTransaction'])
+         ->name('accounting.suppliers.transactions.create');
+     Route::post('/operation-resources/suppliers/{supplier}/transactions/{type}', [SupplierAccountingController::class, 'storeTransaction'])
+         ->name('accounting.suppliers.transactions.store');
+     Route::post('/operation-resources/suppliers/{supplier}/transactions/{transaction}/reverse', [SupplierAccountingController::class, 'reverse'])
+         ->name('accounting.suppliers.transactions.reverse');
      Route::get('/operation-resources/companies', [OperationResourcesController::class, 'companies'])->name('accounting.companies');
      Route::post('/operation-resources/companies', [OperationResourcesController::class, 'storeCompany'])->name('accounting.companies.store');
      Route::put('/operation-resources/companies/{company}', [OperationResourcesController::class, 'updateCompany'])->name('accounting.companies.update');

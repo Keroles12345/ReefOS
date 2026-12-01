@@ -21,7 +21,7 @@
   <div class="tbl-wrap">
     <table class="tbl">
       <thead>
-        <tr><th>اسم المورد</th><th>الهاتف</th><th>البريد الإلكتروني</th><th>العنوان</th><th>المراكب المرتبطة</th><th>الحالة</th><th>الإجراءات</th></tr>
+        <tr><th>اسم المورد</th><th>الهاتف</th><th>البريد الإلكتروني</th><th>العنوان</th><th>المراكب المرتبطة</th><th>الحساب المحاسبي</th><th>الحالة</th><th>الإجراءات</th></tr>
       </thead>
       <tbody>
         @forelse($suppliers as $supplier)
@@ -31,9 +31,36 @@
             <td dir="auto">{{ $supplier->email ?: '—' }}</td>
             <td>{{ $supplier->address ?: '—' }}</td>
             <td class="num">{{ $supplier->boats_count }}</td>
+            <td>
+              @if($supplierAccountingReady && $supplier->account)
+                <span dir="ltr">{{ $supplier->account->acc_no }}</span> — {{ $supplier->account->name }}
+              @elseif($supplierAccountingReady)
+                @systemPermission('supplier_accounts', 'update')
+                <form method="POST" action="{{ route('accounting.suppliers.link-account', $supplier) }}">
+                  @csrf
+                  <button class="btn btn-dark btn-sm" type="submit">ربط الحساب</button>
+                </form>
+                @else
+                  غير مربوط
+                @endsystemPermission
+              @else
+                يتطلب تطبيق ترحيل محاسبة الموردين
+              @endif
+            </td>
             <td>{{ $supplier->status ? 'نشط' : 'مؤرشف' }}</td>
             <td>
               <div class="j-actions">
+                @if($supplierAccountingReady && $supplier->account)
+                  @systemPermission('supplier_statements', 'view')
+                  <a class="btn btn-dark btn-sm" href="{{ route('accounting.suppliers.statement', $supplier) }}">كشف الحساب</a>
+                  @endsystemPermission
+                  @systemPermission('supplier_transactions', 'create')
+                  <a class="btn btn-dark btn-sm" href="{{ route('accounting.suppliers.transactions.create', [$supplier, 'liability']) }}">إثبات مستحق</a>
+                  <a class="btn btn-dark btn-sm" href="{{ route('accounting.suppliers.transactions.create', [$supplier, 'payment']) }}">تسجيل دفعة</a>
+                  <a class="btn btn-dark btn-sm" href="{{ route('accounting.suppliers.transactions.create', [$supplier, 'opening']) }}">رصيد افتتاحي</a>
+                  <a class="btn btn-dark btn-sm" href="{{ route('accounting.suppliers.transactions.create', [$supplier, 'adjustment']) }}">تسوية</a>
+                  @endsystemPermission
+                @endif
                 @systemPermission('suppliers', 'update')
                 <button class="btn btn-dark btn-sm" type="button" data-edit-supplier
                   data-id="{{ $supplier->id }}"
@@ -57,7 +84,7 @@
             </td>
           </tr>
         @empty
-          <tr><td colspan="7" class="empty-state">لا يوجد موردون {{ request()->boolean('include_archived') ? 'مسجلون' : 'نشطون' }}.</td></tr>
+          <tr><td colspan="8" class="empty-state">لا يوجد موردون {{ request()->boolean('include_archived') ? 'مسجلون' : 'نشطون' }}.</td></tr>
         @endforelse
       </tbody>
     </table>

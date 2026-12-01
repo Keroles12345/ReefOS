@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Http\Controllers\AccountingController;
 use App\Http\Controllers\OperationAssignmentController;
 use App\Models\User;
-use App\Services\CompanyReceivableAccountService;
 use App\Services\EmployeeCustodyService;
 use App\Services\OperationRevenueAccountService;
 use App\Support\SystemPermissions;
@@ -482,10 +481,11 @@ class CompanyCollectionTransferTest extends TestCase
         $this->assertSame(0, DB::table('company_collection_deposits')->where('source_account_id', $receivableId)->count());
     }
 
-    public function test_new_egp_company_operation_posting_uses_company_receivable_not_cash_or_employee_custody(): void
+    public function test_new_egp_company_operation_posting_uses_booking_creators_custody_for_paid_amount(): void
     {
         $tenantId = DB::table('tenants')->insertGetId(['name' => 'Posting tenant', 'status' => true]);
         $staff = $this->createUser($tenantId, 'staff', false);
+        $postingStaff = $this->createUser($tenantId, 'staff', false);
         $regionId = DB::table('regions')->insertGetId([
             'tenant_id' => $tenantId,
             'name' => 'Posting region',
@@ -493,6 +493,12 @@ class CompanyCollectionTransferTest extends TestCase
         ]);
         DB::table('staff_region_assignments')->insert([
             'user_id' => $staff->id,
+            'region_id' => $regionId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('staff_region_assignments')->insert([
+            'user_id' => $postingStaff->id,
             'region_id' => $regionId,
             'created_at' => now(),
             'updated_at' => now(),
@@ -563,7 +569,7 @@ class CompanyCollectionTransferTest extends TestCase
         ]);
 
         TenantContext::initialize($tenantId);
-        $this->actingAs($staff, 'staff');
+        $this->actingAs($postingStaff, 'staff');
         Auth::shouldUse('staff');
         $response = (new OperationAssignmentController())->postToAccounting(
             Request::create('/operation-assignments/post-to-accounting', 'POST', [
@@ -572,24 +578,23 @@ class CompanyCollectionTransferTest extends TestCase
             ]),
             app(OperationRevenueAccountService::class),
             app(EmployeeCustodyService::class),
-            app(CompanyReceivableAccountService::class),
         );
         $this->assertSame(302, $response->getStatusCode());
 
         $entryId = (int) DB::table('operations')->where('id', $operationId)->value('accounting_entry_id');
-        $companyAccountId = (int) DB::table('accounts')->where('acc_no', 'COM-'.$companyId)->value('id');
+        $creatorCustodyId = (int) DB::table('accounts')->where('acc_no', 'EMP-'.$staff->id)->value('id');
         $lines = DB::table('journal_lines')->where('entry_id', $entryId)->get();
-        $this->assertSame(1, $lines->where('account_id', $companyAccountId)->count());
-        $this->assertEquals(40.00, (float) $lines->firstWhere('account_id', $companyAccountId)->debit);
+        $this->assertSame(1, $lines->where('account_id', $creatorCustodyId)->count());
+        $this->assertEquals(40.00, (float) $lines->firstWhere('account_id', $creatorCustodyId)->debit);
+        $this->assertSame(0, DB::table('accounts')->where('acc_no', 'COM-'.$companyId)->count());
+        $this->assertSame(0, DB::table('accounts')->where('acc_no', 'EMP-'.$postingStaff->id)->count());
         $this->assertSame(0, $lines->where('account_id', DB::table('accounts')->where('name', 'الصندوق')->value('id'))->count());
-        $this->assertSame(0, DB::table('accounts')->where('acc_no', 'EMP-'.$staff->id)->count());
         $this->assertEquals(100.00, (float) $lines->sum('debit'));
         $this->assertEquals(100.00, (float) $lines->sum('credit'));
         $this->assertEquals(60.00, (float) $lines->firstWhere(
             'account_id',
             DB::table('accounts')->where('acc_no', '1201')->value('id'),
         )->debit);
-        $this->assertSame('40.00', app(CompanyReceivableAccountService::class)->balanceForCompany($companyId));
     }
 
     public function test_accounting_backup_includes_company_deposit_rows(): void

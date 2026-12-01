@@ -822,7 +822,12 @@ class OperationResourcesController extends Controller
 
     public function suppliers()
     {
-        $suppliers = Supplier::query()
+        $accountingReady = app(\App\Services\SupplierAccountingService::class)->schemaReady();
+        $query = Supplier::query();
+        if ($accountingReady) {
+            $query->with('account');
+        }
+        $suppliers = $query
             ->withCount('boats')
             ->when(! request()->boolean('include_archived'), fn ($query) => $query->where('status', true))
             ->orderBy('name')
@@ -830,13 +835,14 @@ class OperationResourcesController extends Controller
 
         return view('admin.pages.suppliers', $this->pageData([
             'suppliers' => $suppliers,
+            'supplierAccountingReady' => $accountingReady,
         ]));
     }
 
     public function storeSupplier(Request $request)
     {
         $data = $this->validateSupplier($request);
-        $supplier = Supplier::query()->create($data);
+        $supplier = app(\App\Services\SupplierAccountingService::class)->createSupplier($data);
         $this->audit('إضافة مورد', "{$supplier->name} (#{$supplier->id})");
 
         return redirect()->route('accounting.suppliers')->with('status', 'تمت إضافة المورد بنجاح.');

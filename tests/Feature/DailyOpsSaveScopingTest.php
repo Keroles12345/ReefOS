@@ -66,7 +66,7 @@ class DailyOpsSaveScopingTest extends TestCase
         Schema::create('operations', function (Blueprint $table): void {
             $table->id();
             $table->unsignedBigInteger('id_trip');
-            $table->unsignedBigInteger('trip_hotel_id');
+            $table->unsignedBigInteger('trip_hotel_id')->nullable();
             $table->string('custom_hotel_name')->nullable();
             $table->date('trip_date');
             $table->string('status');
@@ -298,6 +298,49 @@ class DailyOpsSaveScopingTest extends TestCase
             'type' => 'boat',
             'resource_id' => $cancelledBoatId,
         ]);
+    }
+
+    public function test_vehicle_save_rejects_operation_without_hotel(): void
+    {
+        [, $regionId] = $this->createAssignedStaffRegion();
+        $tripId = DB::table('trips')->insertGetId([
+            'name' => 'No hotel trip',
+            'region_id' => $regionId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $operationId = DB::table('operations')->insertGetId([
+            'id_trip' => $tripId,
+            'trip_hotel_id' => null,
+            'custom_hotel_name' => null,
+            'trip_date' => '2026-03-10',
+            'status' => 'complete',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $vehicleId = DB::table('vehicles')->insertGetId([
+            'name' => 'Regional vehicle',
+            'region_id' => $regionId,
+            'status' => 'active',
+        ]);
+
+        $response = app(DailyOpsController::class)->save(
+            Request::create('/daily-ops/vehicles/save', 'POST', [
+                'date' => '2026-03-10',
+                'assignments' => [[
+                    'operation_id' => $operationId,
+                    'type' => 'vehicle',
+                    'resource_id' => $vehicleId,
+                    'driver_id' => null,
+                ]],
+            ]),
+            'vehicle',
+        );
+
+        self::assertSame(422, $response->getStatusCode());
+        $body = json_decode((string) $response->getContent(), true);
+        self::assertStringContainsString('بدون فندق', (string) ($body['message'] ?? ''));
     }
 
     public function test_vehicle_creation_persists_capacity_for_the_staff_region(): void
