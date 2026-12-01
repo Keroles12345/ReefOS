@@ -145,10 +145,25 @@ class OperationAssignmentController extends Controller
                 ->whereIn('operations.id', $data['operation_ids'])
                 ->count();
             $inRegionCount = TenantDatabase::table('operations')
-                ->join('trips_hotels', 'trips_hotels.id', '=', 'operations.trip_hotel_id')
-                ->join('hotels', 'hotels.id', '=', 'trips_hotels.hotel_id')
+                ->join('trips', 'trips.id', '=', 'operations.id_trip')
+                ->leftJoin('trips_hotels', 'trips_hotels.id', '=', 'operations.trip_hotel_id')
+                ->leftJoin('hotels', 'hotels.id', '=', 'trips_hotels.hotel_id')
                 ->whereIn('operations.id', $data['operation_ids'])
-                ->where('hotels.region_id', $region->id)
+                ->where(function ($query) use ($region) {
+                    $query->where(function ($manualHotelQuery) use ($region) {
+                        $manualHotelQuery
+                            ->whereNull('operations.trip_hotel_id')
+                            ->where('trips.region_id', $region->id);
+                    })->orWhere(function ($linkedHotelQuery) use ($region) {
+                        $linkedHotelQuery
+                            ->whereNotNull('operations.trip_hotel_id')
+                            ->whereColumn('trips_hotels.trip_id', 'operations.id_trip')
+                            ->where('trips_hotels.status', true)
+                            ->where('hotels.status', true)
+                            ->whereColumn('hotels.region_id', 'trips.region_id')
+                            ->where('hotels.region_id', $region->id);
+                    });
+                })
                 ->count();
             if ($accessibleCount !== count($data['operation_ids']) || $inRegionCount !== count($data['operation_ids'])) {
                 throw ValidationException::withMessages([

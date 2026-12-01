@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\CompanyCollectionBalanceService;
 use App\Services\CompanyCollectionTransferService;
-use App\Services\CompanyReceivableAccountService;
 use App\Support\TenantContext;
 use App\Support\TenantDatabase;
 use Illuminate\Http\Request;
@@ -34,13 +34,10 @@ class CompanyStatementController extends Controller
         $currencySummaries = collect();
         $bookingDetails = null;
         $unassignedCurrencyBookings = 0;
-        $collectionBalance = '0.00';
+        $collectionBalance = [];
         $companyDeposits = collect();
+        $cashboxAccounts = collect();
         $transferFeatureAvailable = $this->transferSchemaReady();
-        $regions = TenantDatabase::table('regions')
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->pluck('name');
 
         if (! empty($input['company_id'])) {
             $selectedCompany = DB::table('companies')
@@ -114,20 +111,57 @@ class CompanyStatementController extends Controller
             }
 
             if ($transferFeatureAvailable) {
-                $collectionBalance = app(CompanyReceivableAccountService::class)
-                    ->balanceForCompany((int) $selectedCompany->id);
-                $companyDeposits = TenantDatabase::table('company_collection_deposits')
+                $collectionBalance = app(CompanyCollectionBalanceService::class)
+                    ->forCompany((int) $selectedCompany->id);
+                $cashboxAccounts = TenantDatabase::table('accounts')
+                    ->where('is_active', true)
+                    ->where('is_cashbox', true)
+                    ->where('type', 'أصول')
+                    ->where('acc_no', '<>', '1201')
+                    ->where('acc_no', 'not like', 'COM-%')
+                    ->where('acc_no', 'not like', 'EMP-%')
+                    ->orderBy('acc_no')
+                    ->get(['id', 'acc_no', 'name']);
+                $companyDeposits = TenantDatabase::table('company_collection_deposits as deposit')
+                    ->leftJoin('accounts as source', function ($join) use ($tenantId): void {
+                        $join->on('source.id', '=', 'deposit.source_account_id')
+                            ->whereColumn('source.tenant_id', 'deposit.tenant_id')
+                            ->where('source.tenant_id', $tenantId);
+                    })
+                    ->leftJoin('accounts as destination', function ($join) use ($tenantId): void {
+                        $join->on('destination.id', '=', 'deposit.destination_account_id')
+                            ->whereColumn('destination.tenant_id', 'deposit.tenant_id')
+                            ->where('destination.tenant_id', $tenantId);
+                    })
+                    ->leftJoin('currencies as currency', 'currency.id', '=', 'deposit.currency_id')
+                    ->leftJoin('users as receiver', function ($join) use ($tenantId): void {
+                        $join->on('receiver.id', '=', 'deposit.received_by')
+                            ->whereColumn('receiver.tenant_id', 'deposit.tenant_id')
+                            ->where('receiver.tenant_id', $tenantId);
+                    })
+                    ->leftJoin('journal_entries as entry', function ($join) use ($tenantId): void {
+                        $join->on('entry.id', '=', 'deposit.journal_entry_id')
+                            ->whereColumn('entry.tenant_id', 'deposit.tenant_id')
+                            ->where('entry.tenant_id', $tenantId);
+                    })
                     ->where('company_id', $selectedCompany->id)
-                    ->orderByDesc('deposit_date')
-                    ->orderByDesc('id')
+                    ->orderByDesc('deposit.deposit_date')
+                    ->orderByDesc('deposit.id')
                     ->get([
-                        'id',
-                        'amount',
-                        'deposit_date',
-                        'region',
-                        'notes',
-                        'journal_entry_id',
-                        'created_at',
+                        'deposit.id',
+                        'deposit.amount',
+                        'deposit.deposit_date',
+                        'deposit.reference_number',
+                        'deposit.notes',
+                        'deposit.journal_entry_id',
+                        'deposit.created_at',
+                        'source.acc_no as source_account_number',
+                        'source.name as source_account_name',
+                        'destination.acc_no as destination_account_number',
+                        'destination.name as destination_account_name',
+                        'currency.code as currency_code',
+                        'receiver.name as received_by_name',
+                        'entry.movement_no as journal_reference',
                     ]);
             }
 
@@ -172,10 +206,13 @@ class CompanyStatementController extends Controller
             'unassignedCurrencyBookings' => $unassignedCurrencyBookings,
             'bookingDetails' => $bookingDetails,
             'collectionBalance' => $collectionBalance,
-            'regions' => $regions,
             'companyDeposits' => $companyDeposits,
+            'cashboxAccounts' => $cashboxAccounts,
             'transferFeatureAvailable' => $transferFeatureAvailable,
             'requestKey' => (string) Str::uuid(),
+            'companyToken' => $selectedCompany
+                ? $this->companyToken($tenantId, (int) $request->user()->id, (int) $selectedCompany->id)
+                : null,
         ]);
     }
 
@@ -189,28 +226,43 @@ class CompanyStatementController extends Controller
 
         $data = $request->validate([
             'company_id' => ['required', 'integer', 'tenant_exists:companies,id'],
+            'company_token' => ['required', 'string', 'size:64'],
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2', 'max:9999999999999.99'],
+            'destination_account_id' => ['required', 'integer', 'tenant_exists:accounts,id'],
             'deposit_date' => ['required', 'date'],
-            'region' => ['required', 'string', 'tenant_exists:regions,name'],
+            'reference_number' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'request_key' => ['required', 'uuid'],
         ]);
+        if (! hash_equals(
+            $this->companyToken(
+                (int) TenantContext::id(),
+                (int) $request->user()->id,
+                (int) $data['company_id'],
+            ),
+            $data['company_token'],
+        )) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'company_id' => 'الشركة لا تطابق كشف الحساب الذي تم فتحه.',
+            ]);
+        }
 
         $deposit = $transfers->transfer($data);
 
         return redirect()
             ->route('accounting.company-statements', ['company_id' => $deposit->company_id])
             ->with('status', $deposit->replayed
-                ? 'تم تأكيد طلب التوريد السابق دون إنشاء حركة مكررة.'
-                : 'تم توريد تحصيلات الشركة إلى الصندوق.');
+                ? 'تم تأكيد طلب التحصيل السابق دون إنشاء حركة مكررة.'
+                : 'تم تسجيل التحصيل وترحيل قيده.');
     }
 
     private function transferSchemaReady(): bool
     {
-        return Schema::hasTable('company_collection_deposits')
-            && Schema::hasColumn('companies', 'receivable_account_id')
-            && Schema::hasColumn('accounts', 'is_cashbox')
-            && Schema::hasColumn('company_collection_deposits', 'source_account_id')
-            && Schema::hasColumn('company_collection_deposits', 'destination_account_id');
+        return app(CompanyCollectionBalanceService::class)->schemaReady();
+    }
+
+    private function companyToken(int $tenantId, int $userId, int $companyId): string
+    {
+        return hash_hmac('sha256', "{$tenantId}:{$userId}:{$companyId}", (string) config('app.key'));
     }
 }

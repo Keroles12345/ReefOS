@@ -59,6 +59,7 @@ class TripHotelReportTest extends TestCase
             $table->unsignedBigInteger('tenant_id');
             $table->unsignedBigInteger('id_trip');
             $table->unsignedBigInteger('trip_hotel_id')->nullable();
+            $table->string('custom_hotel_name')->nullable();
             $table->date('trip_date');
             $table->integer('adults')->default(0);
             $table->integer('children')->default(0);
@@ -143,6 +144,83 @@ class TripHotelReportTest extends TestCase
                 'hotels' => 1,
                 'unassigned_bookings' => 0,
             ]);
+    }
+
+    public function test_report_includes_manual_hotel_names_and_does_not_count_them_as_unassigned(): void
+    {
+        [$admin] = $this->createAdminWithReportPermission();
+        $ids = $this->createReportFixtures($admin->tenant_id);
+        DB::table('operations')->insert([
+            'tenant_id' => $admin->tenant_id,
+            'booking_id' => 'MANUAL-HOTEL',
+            'id_trip' => $ids['tripA'],
+            'trip_hotel_id' => null,
+            'custom_hotel_name' => 'Walk-in hotel',
+            'trip_date' => '2026-03-03',
+            'adults' => 2,
+            'children' => 0,
+            'infants' => 0,
+            'booking_status' => 'confirmed',
+        ]);
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('accounting.trip-hotel-reports'))
+            ->assertOk()
+            ->assertViewHas('summary', [
+                'bookings' => 5,
+                'passengers' => 12,
+                'trips' => 2,
+                'hotels' => 3,
+                'unassigned_bookings' => 1,
+            ])
+            ->assertViewHas('hotelReports', function ($rows): bool {
+                $manualHotel = $rows->firstWhere('hotel_name', 'Walk-in hotel');
+
+                return $manualHotel !== null
+                    && $manualHotel->hotel_id === null
+                    && (int) $manualHotel->bookings === 1;
+            })
+            ->assertViewHas('bookingDetails', null);
+    }
+
+    public function test_report_remains_available_before_custom_hotel_migration(): void
+    {
+        [$admin] = $this->createAdminWithReportPermission();
+        $this->createReportFixtures($admin->tenant_id);
+        Schema::table('operations', function (Blueprint $table): void {
+            $table->dropColumn('custom_hotel_name');
+        });
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('accounting.trip-hotel-reports'))
+            ->assertOk()
+            ->assertViewHas('summary')
+            ->assertViewHas('hotelReports');
+    }
+
+    public function test_status_details_display_the_manual_hotel_name(): void
+    {
+        [$admin] = $this->createAdminWithReportPermission();
+        $ids = $this->createReportFixtures($admin->tenant_id);
+        DB::table('operations')->insert([
+            'tenant_id' => $admin->tenant_id,
+            'booking_id' => 'MANUAL-HOTEL',
+            'id_trip' => $ids['tripA'],
+            'trip_hotel_id' => null,
+            'custom_hotel_name' => 'Walk-in hotel',
+            'trip_date' => '2026-03-03',
+            'adults' => 1,
+            'booking_status' => 'confirmed',
+        ]);
+
+        $this->actingAs($admin, 'admin')
+            ->get(route('accounting.trip-hotel-reports', ['status' => 'confirmed']))
+            ->assertOk()
+            ->assertViewHas('bookingDetails', function ($details): bool {
+                $manualBooking = $details->getCollection()->firstWhere('booking_id', 'MANUAL-HOTEL');
+
+                return $manualBooking !== null && $manualBooking->hotel_name === 'Walk-in hotel';
+            });
     }
 
     public function test_report_combines_blank_statuses_as_unknown(): void

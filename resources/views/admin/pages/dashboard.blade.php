@@ -43,6 +43,9 @@
   @systemPermission('regions', 'view')
   <a href="{{ route('accounting.regions') }}" class="btn btn-dark">🗺️ {{ __('إدارة المناطق') }}</a>
   @endsystemPermission
+  @systemPermission('currency_rates', 'view')
+  <a href="{{ route('accounting.currency-rates') }}" class="btn btn-gold">💱 {{ __('أسعار صرف العملات') }}</a>
+  @endsystemPermission
   @systemPermission('boats', 'view')
   <a href="{{ route('accounting.boats') }}" class="btn btn-teal">⛵ {{ __('صفحة الأدمن - المراكب') }}</a>
   @endsystemPermission

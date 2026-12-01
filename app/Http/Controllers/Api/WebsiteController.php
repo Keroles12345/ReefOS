@@ -84,6 +84,19 @@ class WebsiteController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'code', 'symbol', 'exchange_rate', 'is_default']);
 
+        $tenantId = TenantContext::id();
+        if ($tenantId !== null) {
+            $overrides = TenantDatabase::table('tenant_currency_rates')
+                ->pluck('exchange_rate', 'currency_id');
+            $currencies->transform(function (Currencies $currency) use ($overrides): Currencies {
+                if ($overrides->has($currency->id)) {
+                    $currency->exchange_rate = (float) $overrides->get($currency->id);
+                }
+
+                return $currency;
+            });
+        }
+
         return response()->json(['data' => $currencies]);
     }
 

@@ -263,13 +263,26 @@ class AccountingController extends Controller
             'type' => ['nullable', 'string', 'in:'.implode(',', self::ACCOUNT_TYPES)],
             'opening_balance' => ['nullable', 'numeric'],
             'budget' => ['nullable', 'numeric', 'min:0'],
+            'is_cashbox' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
         ]);
+        $type = $data['type'] ?? '';
+        $isCashbox = (bool) ($data['is_cashbox'] ?? false);
+        $this->validateCashboxDesignation(trim($data['acc_no']), $type, $isCashbox);
+        $accountFields = [];
+        if (Schema::hasColumn('accounts', 'is_cashbox')) {
+            $accountFields['is_cashbox'] = $isCashbox;
+        }
+        if (Schema::hasColumn('accounts', 'is_active')) {
+            $accountFields['is_active'] = (bool) ($data['is_active'] ?? true);
+        }
         $id = \App\Support\TenantDatabase::table('accounts')->insertGetId([
             'acc_no' => trim($data['acc_no']),
             'name' => trim($data['name']),
-            'type' => $data['type'] ?? '',
+            'type' => $type,
             'opening_balance' => $data['opening_balance'] ?? 0,
             'budget' => $data['budget'] ?? 0,
+            ...$accountFields,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -288,7 +301,12 @@ class AccountingController extends Controller
             'type' => ['nullable', 'string', 'in:'.implode(',', self::ACCOUNT_TYPES)],
             'opening_balance' => ['nullable', 'numeric'],
             'budget' => ['nullable', 'numeric', 'min:0'],
+            'is_cashbox' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
         ]);
+        $type = $account->is_system ? (string) $account->type : (string) ($data['type'] ?? '');
+        $isCashbox = (bool) ($data['is_cashbox'] ?? $account->is_cashbox ?? false);
+        $this->validateCashboxDesignation((string) $account->acc_no, $type, $isCashbox);
         if ($account->is_system && (
             trim($data['acc_no']) !== (string) $account->acc_no
             || trim($data['name']) !== (string) $account->name
@@ -303,14 +321,21 @@ class AccountingController extends Controller
                 return response()->json(['error' => 'حسابات إيرادات العمليات الرئيسية محمية لأنها تحتوي حسابات فرعية للمركبات'], 400);
             }
         }
-        \App\Support\TenantDatabase::table('accounts')->where('id', $id)->update([
+        $accountChanges = [
             'acc_no' => $account->is_system ? $account->acc_no : trim($data['acc_no']),
             'name' => $account->is_system ? $account->name : trim($data['name']),
-            'type' => $account->is_system ? $account->type : ($data['type'] ?? ''),
+            'type' => $type,
             'opening_balance' => $data['opening_balance'] ?? 0,
             'budget' => $data['budget'] ?? 0,
             'updated_at' => now(),
-        ]);
+        ];
+        if (Schema::hasColumn('accounts', 'is_cashbox')) {
+            $accountChanges['is_cashbox'] = $isCashbox;
+        }
+        if (Schema::hasColumn('accounts', 'is_active')) {
+            $accountChanges['is_active'] = (bool) ($data['is_active'] ?? $account->is_active ?? true);
+        }
+        \App\Support\TenantDatabase::table('accounts')->where('id', $id)->update($accountChanges);
         $this->audit(Auth::user()->name, 'تعديل حساب', $data['acc_no'].' - '.$data['name']);
 
         return response()->json(['ok' => true]);
@@ -339,6 +364,10 @@ class AccountingController extends Controller
     {
         if (\App\Support\TenantDatabase::table('accounts')->doesntExist()) {
             return response()->json(['error' => 'لا توجد حسابات لمسحها'], 400);
+        }
+        if (Schema::hasTable('company_collection_deposits')
+            && \App\Support\TenantDatabase::table('company_collection_deposits')->exists()) {
+            return response()->json(['error' => 'لا يمكن مسح دليل الحسابات لوجود سجل تحصيلات شركات دائم.'], 409);
         }
         $counts = [
             'deleted_accounts' => \App\Support\TenantDatabase::table('accounts')->where('is_system', false)->count(),
@@ -515,6 +544,9 @@ class AccountingController extends Controller
         $error = DB::transaction(function () use ($id, $data): ?string {
             $entry = \App\Support\TenantDatabase::table('journal_entries')->where('id', $id)->lockForUpdate()->first();
             abort_if(! $entry, 404, 'القيد غير موجود');
+            if ($this->isCompanyCollectionEntry($id)) {
+                return 'لا يمكن تعديل قيد تحصيل شركة مثبت.';
+            }
             if ($entry->status === 'posted') {
                 return 'لا يمكن تعديل قيد مرحل — قم بإلغاء الترحيل أولًا';
             }
@@ -546,6 +578,9 @@ class AccountingController extends Controller
     {
         $entry = \App\Support\TenantDatabase::table('journal_entries')->find($id);
         abort_if(! $entry, 404, 'القيد غير موجود');
+        if ($this->isCompanyCollectionEntry($id)) {
+            return response()->json(['error' => 'لا يمكن حذف قيد تحصيل شركة مثبت.'], 400);
+        }
         if ($this->isEmployeeCustodyEntry($id)) {
             return response()->json(['error' => 'لا يمكن حذف قيد توريد عهدة موظف'], 400);
         }
@@ -566,6 +601,14 @@ class AccountingController extends Controller
         ]);
         $query = \App\Support\TenantDatabase::table('journal_entries');
         $query->whereNotIn('id', \App\Support\TenantDatabase::table('employee_custody_deposits')->select('journal_entry_id')->whereNotNull('journal_entry_id'));
+        if (Schema::hasTable('company_collection_deposits')) {
+            $query->whereNotIn(
+                'id',
+                \App\Support\TenantDatabase::table('company_collection_deposits')
+                    ->select('journal_entry_id')
+                    ->whereNotNull('journal_entry_id')
+            );
+        }
         if ($data['scope'] === 'month') {
             $query->whereBetween('entry_date', [$data['month'].'-01', date('Y-m-t', strtotime($data['month'].'-01'))]);
         }
@@ -591,6 +634,11 @@ class AccountingController extends Controller
         $entry = DB::transaction(function () use ($id, $status) {
             $entry = \App\Support\TenantDatabase::table('journal_entries')->where('id', $id)->lockForUpdate()->first();
             abort_if(! $entry, 404, 'القيد غير موجود');
+            if ($this->isCompanyCollectionEntry($id)) {
+                throw ValidationException::withMessages([
+                    'entry' => 'لا يمكن تغيير حالة قيد تحصيل شركة مثبت.',
+                ]);
+            }
             if ($this->isEmployeeCustodyEntry($id)) {
                 throw ValidationException::withMessages([
                     'entry' => 'لا يمكن تغيير حالة قيد توريد عهدة موظف.',
@@ -1358,7 +1406,17 @@ class AccountingController extends Controller
         abort_if(! $region, 404, 'المنطقة غير موجودة');
         DB::transaction(function () use ($id, $region, $data) {
             \App\Support\TenantDatabase::table('regions')->where('id', $id)->update(['name' => trim($data['name']), 'updated_at' => now()]);
-            \App\Support\TenantDatabase::table('journal_entries')->where('region', $region->name)->update(['region' => trim($data['name'])]);
+            $entries = \App\Support\TenantDatabase::table('journal_entries')->where('region', $region->name);
+            if (Schema::hasTable('company_collection_deposits')
+                && Schema::hasColumn('company_collection_deposits', 'journal_entry_id')) {
+                $entries->whereNotIn(
+                    'id',
+                    \App\Support\TenantDatabase::table('company_collection_deposits')
+                        ->select('journal_entry_id')
+                        ->whereNotNull('journal_entry_id')
+                );
+            }
+            $entries->update(['region' => trim($data['name'])]);
         });
         $this->audit(Auth::user()->name, 'تعديل منطقة', $data['name']);
 
@@ -2015,6 +2073,31 @@ class AccountingController extends Controller
         return \App\Support\TenantDatabase::table('employee_custody_deposits')
             ->where('journal_entry_id', $entryId)
             ->exists();
+    }
+
+    private function isCompanyCollectionEntry(int $entryId): bool
+    {
+        return Schema::hasTable('company_collection_deposits')
+            && Schema::hasColumn('company_collection_deposits', 'journal_entry_id')
+            && \App\Support\TenantDatabase::table('company_collection_deposits')
+                ->where('journal_entry_id', $entryId)
+                ->exists();
+    }
+
+    private function validateCashboxDesignation(string $accountNumber, string $type, bool $isCashbox): void
+    {
+        if (! $isCashbox) {
+            return;
+        }
+
+        if ($type !== 'أصول'
+            || $accountNumber === '1201'
+            || str_starts_with($accountNumber, 'COM-')
+            || str_starts_with($accountNumber, 'EMP-')) {
+            throw ValidationException::withMessages([
+                'is_cashbox' => 'يمكن تصنيف حساب أصل نقدي أو بنكي فقط، باستثناء حسابات الذمم والعهد.',
+            ]);
+        }
     }
 
     private function passwordMatches(string $plain, ?string $hash): bool

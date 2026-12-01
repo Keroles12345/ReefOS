@@ -41,6 +41,7 @@ final class TenantDatabase
         'employee_custody_deposits',
         'company_collection_deposits',
         'staff_region_assignments',
+        'tenant_currency_rates',
     ];
 
     public static function table(string $table): Builder

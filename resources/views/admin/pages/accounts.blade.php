@@ -64,6 +64,10 @@
         <small id="opening-balance-hint" class="hint">الموجب مدين والسالب دائن. لحساب الإيراد، الرصيد الافتتاحي الدائن يُدخل بالسالب.</small>
       </div>
       <div class="field"><label>الميزانية التقديرية (سنوي)</label><input id="f-budget" type="number" step="0.01" value="0"></div>
+      <div class="field"><label><input id="f-is-cashbox" type="checkbox"> معتمد كحساب صندوق أو بنك لتحصيل الشركات</label>
+        <small class="hint">لا يتم تصنيف الحسابات القائمة تلقائيًا. اختر هذا الخيار بعد التحقق من الغرض الفعلي للحساب.</small>
+      </div>
+      <div class="field"><label><input id="f-is-active" type="checkbox" checked> الحساب نشط</label></div>
     </div>
     <div class="modal-foot">
       <button class="btn btn-gold" onclick="saveAccount()">حفظ</button>
@@ -120,14 +124,14 @@ function render(list) {
   tb.innerHTML = list.map(a => `
     <tr>
       <td class="num">${esc(a.acc_no)}</td>
-      <td>${esc(a.name)} ${a.is_system ? '<span class="badge gray">حساب أساسي مشترك</span>' : ''}</td>
+      <td>${esc(a.name)} ${a.is_system ? '<span class="badge gray">حساب أساسي مشترك</span>' : ''} ${Boolean(Number(a.is_cashbox)) ? '<span class="badge region">صندوق/بنك</span>' : ''} ${a.is_active !== undefined && !Boolean(Number(a.is_active)) ? '<span class="badge gray">غير نشط</span>' : ''}</td>
       <td>${a.type ? `<span class="badge region">${esc(a.type)}</span>` : '<span class="badge gray">—</span>'}</td>
       <td class="num">${fmt(a.opening_balance)}</td>
       <td class="num">${fmt(Math.abs(Number(a.current_balance || 0)))} <span class="hint">${accountBalanceSide(a.current_balance)}${a.current_balance_includes_children ? ' · يشمل الفروع' : ''}</span></td>
       <td class="num ${a.budget > 0 ? 'budget-cell' : ''}">${a.budget > 0 ? fmt(a.budget) : '<span class="badge gray">—</span>'}</td>
       <td class="num">
         ${CAN_EDIT_ACCOUNTS ? `
-        <button class="btn btn-sm btn-dark act-btn" title="تعديل" onclick='editAcc(${JSON.stringify({id:a.id, acc_no:a.acc_no, name:a.name, type:a.type, opening_balance:a.opening_balance, budget:a.budget, is_system:a.is_system})})'>✏️</button>
+        <button class="btn btn-sm btn-dark act-btn" title="تعديل" onclick='editAcc(${JSON.stringify({id:a.id, acc_no:a.acc_no, name:a.name, type:a.type, opening_balance:a.opening_balance, budget:a.budget, is_system:a.is_system, is_cashbox:a.is_cashbox, is_active:a.is_active})})'>✏️</button>
         ` : ''}
         ${CAN_DELETE_ACCOUNTS && !a.is_system ? `<button class="btn btn-sm btn-red act-btn" title="حذف" onclick="delAcc(${a.id}, '${esc(a.acc_no)}')">🗑️</button>` : ''}
       </td>
@@ -149,6 +153,7 @@ function openAccModal() {
   $('#acc-modal-title').textContent = 'حساب جديد';
   $('#f-id').value = ''; $('#f-no').value = ''; $('#f-name').value = '';
   $('#f-type').value = ''; $('#f-open').value = '0'; $('#f-budget').value = '0';
+  $('#f-is-cashbox').checked = false; $('#f-is-active').checked = true;
   $('#f-no').disabled = false;
   $('#f-name').disabled = false;
   $('#f-type').disabled = false;
@@ -161,6 +166,8 @@ function editAcc(a) {
   $('#f-id').value = a.id; $('#f-no').value = a.acc_no;
   $('#f-name').value = a.name; $('#f-type').value = a.type || '';
   $('#f-open').value = a.opening_balance; $('#f-budget').value = a.budget || 0;
+  $('#f-is-cashbox').checked = Boolean(Number(a.is_cashbox));
+  $('#f-is-active').checked = a.is_active === undefined ? true : Boolean(Number(a.is_active));
   $('#f-no').disabled = Boolean(a.is_system);
   $('#f-name').disabled = Boolean(a.is_system);
   $('#f-type').disabled = Boolean(a.is_system);
@@ -184,6 +191,8 @@ async function saveAccount() {
     type: $('#f-type').value,
     opening_balance: parseFloat($('#f-open').value || 0),
     budget: parseFloat($('#f-budget').value || 0),
+    is_cashbox: $('#f-is-cashbox').checked,
+    is_active: $('#f-is-active').checked,
   };
   if (!body.acc_no || !body.name) return toast('رقم الحساب واسم الحساب مطلوبان', 'err');
   try {

@@ -550,7 +550,7 @@
 
                                 <div class="main-text">
 
-                                    {{ $assignment->hotel_name ?: 'No hotel' }}
+                                    {{ $assignment->custom_hotel_name ?: ($assignment->hotel_name ?: 'No hotel') }}
 
                                 </div>
 

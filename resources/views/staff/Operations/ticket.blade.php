@@ -89,9 +89,21 @@
 
 
     <main class="ticket">
+        @php
+            $operation = $ticket->operation;
+            $ticketSerial = $operation->booking_id ?? '—';
+            $pickupLocation = trim((string) ($operation->custom_hotel_name
+                ?: ($operation->tripHotel?->hotel?->name ?? '')));
+            $pickupTimeValue = $operation->time_pickup
+                ?: ($operation->tripHotel?->pickup_time ?: $operation->trip_time);
+            $pickupTime = $pickupTimeValue
+                ? \Carbon\Carbon::parse($pickupTimeValue)->format('h:i A')
+                : '—';
+            $currencyLabel = $operation->currency?->code ?: ($operation->currency?->symbol ?? '');
+        @endphp
         <header class="header">
             <h1>HURGHADA SPEED TRIP</h1>
-            <div class="ticket-code">Ticket: {{ $ticket->ticket_code }}</div>
+            <div class="ticket-code">Booking: {{ $ticketSerial }}</div>
         </header>
 <div class="status {{ strtolower($ticket->status) === 'active' ? 'active' : 'inactive' }}">
     Ticket status: {{ ucfirst($ticket->status) }}
@@ -99,32 +111,54 @@
 
         <div class="row">
             <span class="label">Operation ID</span>
-            <span>{{ $ticket->operation->id }}</span>
+            <span>{{ $operation->id }}</span>
         </div>
         <div class="row">
             <span class="label">Trip date</span>
-            <span>{{ $ticket->operation->trip_date }}</span>
+            <span>{{ $operation->trip_date }}</span>
         </div>
         <div class="row">
             <span class="label">Trip time</span>
-            <span>{{ $ticket->operation->trip_time }}</span>
+            <span>{{ $operation->trip_time }}</span>
         </div>
         <div class="row">
             <span class="label">Adults</span>
-            <span>{{ $ticket->operation->adults }}</span>
+            <span>{{ $operation->adults }}</span>
         </div>
         <div class="row">
             <span class="label">Children</span>
-            <span>{{ $ticket->operation->children }}</span>
+            <span>{{ $operation->children }}</span>
         </div>
         <div class="row">
             <span class="label">Infants</span>
-            <span>{{ $ticket->operation->infants }}</span>
+            <span>{{ $operation->infants }}</span>
         </div>
         <div class="row">
             <span class="label">Total</span>
-            <span>{{ $ticket->operation->amount_total }}</span>
+            <span>{{ number_format((float) $operation->amount_total, 2, '.', ',') }} {{ $currencyLabel }}</span>
         </div>
+        <div class="row">
+            <span class="label">Paid</span>
+            <span>{{ number_format((float) $operation->amount_paid, 2, '.', ',') }} {{ $currencyLabel }}</span>
+        </div>
+        <div class="row">
+            <span class="label">Remaining</span>
+            <span>{{ number_format((float) $operation->amount_remaining, 2, '.', ',') }} {{ $currencyLabel }}</span>
+        </div>
+        <div class="row">
+            <span class="label">Transfer</span>
+            <span>{{ $pickupLocation !== '' ? 'Yes' : 'No' }}</span>
+        </div>
+        @if($pickupLocation !== '')
+            <div class="row">
+                <span class="label">Pickup location</span>
+                <span>{{ $pickupLocation }}</span>
+            </div>
+            <div class="row">
+                <span class="label">Pickup time</span>
+                <span>{{ $pickupTime }}</span>
+            </div>
+        @endif
 
         <div class="qr">
             <img src="data:image/svg+xml;base64,{{ $qrCode }}" alt="Ticket verification QR code">

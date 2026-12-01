@@ -14,6 +14,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use App\Support\TenantContext;
 
 class StaffController extends Controller
@@ -82,7 +83,7 @@ public function showdashboard(){
         ->orderBy('regions.name')
         ->get(['regions.id', 'regions.name']);
     $operations = StaffRegionAccess::operationQuery($staff)
-        ->with('tripHotel.hotel.region')
+        ->with(['tripHotel.hotel.region', 'trip.region'])
         ->orderByDesc('created_at')
         ->limit(10)
         ->get();
@@ -92,16 +93,21 @@ public function showdashboard(){
 }
 public function showPrint(Request $request)
 {
+    $select = [
+        'operation_assignments.*',
+        'operations.booking_id',
+        'operations.trip_date',
+        'operations.trip_time',
+        'operations.time_pickup',
+        'hotels.name as hotel_name',
+        'trips_hotels.pickup_time',
+    ];
+    if (Schema::hasColumn('operations', 'custom_hotel_name')) {
+        $select[] = 'operations.custom_hotel_name';
+    }
+
     $query = OperationAssignment::query()
-        ->select(
-            'operation_assignments.*',
-            'operations.booking_id',
-            'operations.trip_date',
-            'operations.trip_time',
-            'operations.time_pickup',
-            'hotels.name as hotel_name',
-            'trips_hotels.pickup_time'
-        )
+        ->select($select)
         ->join(
             'operations',
             'operations.id',

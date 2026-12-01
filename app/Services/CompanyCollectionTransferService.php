@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 class CompanyCollectionTransferService
 {
     public function __construct(
-        private CompanyReceivableAccountService $receivables,
+        private CompanyCollectionBalanceService $balances,
     ) {
     }
 
@@ -22,6 +22,10 @@ class CompanyCollectionTransferService
             abort(403);
         }
 
+        if (! $this->balances->schemaReady()) {
+            abort(503, 'ترحيلات سجل التحصيل وحسابات الصندوق غير مطبقة.');
+        }
+
         try {
             return DB::transaction(function () use ($data, $tenantId): object {
                 $existing = TenantDatabase::table('company_collection_deposits')
@@ -29,7 +33,7 @@ class CompanyCollectionTransferService
                     ->lockForUpdate()
                     ->first();
                 if ($existing) {
-                    return $this->replayOrReject($existing, $data);
+                    return $this->replayOrReject($existing, $data, $tenantId);
                 }
 
                 $company = TenantDatabase::table('companies')
@@ -38,78 +42,53 @@ class CompanyCollectionTransferService
                     ->first(['id', 'tenant_id', 'name']);
                 if (! $company) {
                     throw ValidationException::withMessages([
-                        'company_id' => 'الشركة المحددة غير موجودة ضمن الشركة الحالية.',
+                        'company_id' => 'الشركة المحددة غير موجودة ضمن هذا المستأجر.',
                     ]);
                 }
 
-                $region = TenantDatabase::table('regions')
-                    ->where('name', $data['region'])
-                    ->where('is_active', true)
-                    ->lockForUpdate()
-                    ->first(['id', 'name']);
-                if (! $region) {
-                    throw ValidationException::withMessages([
-                        'region' => 'المنطقة المحددة غير مفعّلة.',
-                    ]);
-                }
-
-                $companyAccountId = $this->receivables->ensureForCompany($company);
-                $companyAccount = TenantDatabase::table('accounts')
-                    ->where('id', $companyAccountId)
+                $existing = TenantDatabase::table('company_collection_deposits')
+                    ->where('request_key', $data['request_key'])
                     ->lockForUpdate()
                     ->first();
-                if (! $companyAccount
-                    || (int) $companyAccount->tenant_id !== $tenantId
-                    || $companyAccount->acc_no !== 'COM-'.(int) $company->id
-                    || $companyAccount->type !== 'أصول') {
-                    throw ValidationException::withMessages([
-                        'company_id' => 'تعذر التحقق من حساب ذمم الشركة.',
-                    ]);
+                if ($existing) {
+                    return $this->replayOrReject($existing, $data, $tenantId);
                 }
 
-                $cashAccount = TenantDatabase::table('accounts')
-                    ->where('name', 'الصندوق')
-                    ->where('type', 'أصول')
+                $destination = TenantDatabase::table('accounts')
+                    ->where('id', $data['destination_account_id'])
                     ->lockForUpdate()
                     ->first();
-                if (! $cashAccount) {
+                if (! $this->isEligibleCashbox($destination, $tenantId)) {
                     throw ValidationException::withMessages([
-                        'amount' => 'لم يتم العثور على حساب الصندوق في دليل الحسابات.',
+                        'destination_account_id' => 'اختر حساب صندوق أو بنك نشطًا ومصرحًا به لهذا المستأجر.',
                     ]);
                 }
 
                 $amountCents = $this->amountToCents($data['amount']);
-                $availableCents = $this->receivables->postedNetDebitCents((int) $companyAccount->id);
-                if ($availableCents <= 0 || $amountCents > $availableCents) {
+                $balance = $this->balances->forCompany((int) $company->id);
+                if (! $balance['ready'] || $balance['reconciliation_blocked']) {
                     throw ValidationException::withMessages([
-                        'amount' => 'المبلغ أكبر من رصيد تحصيلات الشركة المتاح ('
-                            .number_format(max(0, $availableCents) / 100, 2).' جنيه).',
+                        'amount' => $balance['block_reason'] ?? 'تعذر التحقق من رصيد الشركة القابل للتحصيل.',
+                    ]);
+                }
+
+                $availableCents = $this->amountToCents($balance['remaining_balance']);
+                if ($amountCents <= 0 || $amountCents > $availableCents) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'المبلغ أكبر من رصيد 1201 المثبت والمتاح للتحصيل ('
+                            .$this->money($availableCents).' جنيه).',
                     ]);
                 }
 
                 $now = now();
-                $amount = number_format($amountCents / 100, 2, '.', '');
-                $depositId = TenantDatabase::table('company_collection_deposits')->insertGetId([
-                    'tenant_id' => $tenantId,
-                    'company_id' => $company->id,
-                    'amount' => $amount,
-                    'deposit_date' => $data['deposit_date'],
-                    'region' => $region->name,
-                    'request_key' => $data['request_key'],
-                    'received_by' => auth()->id(),
-                    'journal_entry_id' => null,
-                    'notes' => $data['notes'] ?? null,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-
-                $movementNo = 'COMPANY-COLLECTION-'.$depositId;
+                $amount = $this->money($amountCents);
+                $movementNo = 'COMPANY-COLLECTION-'.str_replace('-', '', $data['request_key']);
                 $entryId = TenantDatabase::table('journal_entries')->insertGetId([
                     'tenant_id' => $tenantId,
                     'movement_no' => $movementNo,
                     'entry_date' => $data['deposit_date'],
-                    'description' => 'توريد تحصيلات الشركة '.$company->name.' للصندوق',
-                    'region' => $region->name,
+                    'description' => 'تحصيل عام من الشركة '.$company->name,
+                    'region' => 'تحصيل شركات',
                     'status' => 'posted',
                     'entry_type' => 'تسوية',
                     'created_by' => auth()->id(),
@@ -121,27 +100,42 @@ class CompanyCollectionTransferService
                     [
                         'tenant_id' => $tenantId,
                         'entry_id' => $entryId,
-                        'account_id' => $cashAccount->id,
+                        'account_id' => $destination->id,
                         'debit' => $amount,
                         'credit' => 0,
                     ],
                     [
                         'tenant_id' => $tenantId,
                         'entry_id' => $entryId,
-                        'account_id' => $companyAccount->id,
+                        'account_id' => $balance['receivable_account_id'],
                         'debit' => 0,
                         'credit' => $amount,
                     ],
                 ]);
 
-                TenantDatabase::table('company_collection_deposits')
-                    ->where('id', $depositId)
-                    ->update(['journal_entry_id' => $entryId, 'updated_at' => $now]);
+                $depositId = TenantDatabase::table('company_collection_deposits')->insertGetId([
+                    'tenant_id' => $tenantId,
+                    'company_id' => $company->id,
+                    'amount' => $amount,
+                    'deposit_date' => $data['deposit_date'],
+                    'region' => 'تحصيل شركات',
+                    'request_key' => $data['request_key'],
+                    'received_by' => auth()->id(),
+                    'journal_entry_id' => $entryId,
+                    'currency_id' => $balance['currency_id'],
+                    'source_account_id' => $balance['receivable_account_id'],
+                    'destination_account_id' => $destination->id,
+                    'reference_number' => $data['reference_number'] ?? null,
+                    'notes' => $data['notes'] ?? null,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
                 TenantDatabase::table('audit_log')->insert([
                     'tenant_id' => $tenantId,
                     'user' => auth()->user()?->name,
-                    'action' => 'توريد تحصيلات شركة للصندوق',
-                    'details' => $company->name.' — '.$amount.' — '.$movementNo,
+                    'action' => 'تسجيل تحصيل عام من شركة',
+                    'details' => $company->name.' — '.$amount.' EGP — '.$movementNo,
                     'at' => $now,
                 ]);
 
@@ -154,43 +148,111 @@ class CompanyCollectionTransferService
                 ];
             });
         } catch (QueryException $exception) {
-            // The unique tenant/request-key index is the final guard against concurrent retries.
+            if (! in_array((string) $exception->getCode(), ['23000', '23505', '19'], true)) {
+                throw $exception;
+            }
+
             $existing = TenantDatabase::table('company_collection_deposits')
                 ->where('request_key', $data['request_key'])
                 ->first();
-            if ($existing) {
-                return $this->replayOrReject($existing, $data);
+            if (! $existing) {
+                throw $exception;
             }
 
-            throw $exception;
+            return $this->replayOrReject($existing, $data, $tenantId);
         }
     }
 
-    private function replayOrReject(object $existing, array $data): object
+    private function isEligibleCashbox(?object $account, int $tenantId): bool
+    {
+        if (! $account
+            || (int) $account->tenant_id !== $tenantId
+            || ! (bool) $account->is_active
+            || ! (bool) $account->is_cashbox
+            || $account->type !== 'أصول') {
+            return false;
+        }
+
+        return $account->acc_no !== '1201'
+            && ! str_starts_with((string) $account->acc_no, 'COM-')
+            && ! str_starts_with((string) $account->acc_no, 'EMP-');
+    }
+
+    private function replayOrReject(object $existing, array $data, int $tenantId): object
     {
         $sameRequest = (int) $existing->company_id === (int) $data['company_id']
+            && (int) ($existing->destination_account_id ?? 0) === (int) $data['destination_account_id']
             && $this->amountToCents($existing->amount) === $this->amountToCents($data['amount'])
             && $existing->deposit_date === $data['deposit_date']
-            && $existing->region === $data['region']
+            && ($existing->reference_number ?? null) === ($data['reference_number'] ?? null)
             && ($existing->notes ?? null) === ($data['notes'] ?? null);
+        $currencyId = DB::table('currencies')->where('code', 'EGP')->value('id');
+        $sourceAccount = $existing->source_account_id
+            ? TenantDatabase::table('accounts')->where('id', $existing->source_account_id)->first()
+            : null;
+        $destinationAccount = $existing->destination_account_id
+            ? TenantDatabase::table('accounts')->where('id', $existing->destination_account_id)->first()
+            : null;
+        $entryPosted = $existing->journal_entry_id
+            && TenantDatabase::table('journal_entries')
+                ->where('id', $existing->journal_entry_id)
+                ->where('tenant_id', $tenantId)
+                ->where('status', 'posted')
+                ->exists();
+        $lines = $existing->journal_entry_id
+            ? TenantDatabase::table('journal_lines')
+                ->where('entry_id', $existing->journal_entry_id)
+                ->get()
+            : collect();
+        $amountCents = $this->amountToCents($existing->amount);
+        $journalMatches = $lines->count() === 2
+            && $lines->contains(fn ($line): bool => (int) $line->tenant_id === $tenantId
+                && (int) $line->account_id === (int) $existing->destination_account_id
+                && $this->amountToCents($line->debit) === $amountCents
+                && $this->amountToCents($line->credit) === 0)
+            && $lines->contains(fn ($line): bool => (int) $line->tenant_id === $tenantId
+                && (int) $line->account_id === (int) $existing->source_account_id
+                && $this->amountToCents($line->debit) === 0
+                && $this->amountToCents($line->credit) === $amountCents);
 
-        if (! $sameRequest) {
+        if (! $sameRequest
+            || ! $entryPosted
+            || ! $journalMatches
+            || (int) ($existing->currency_id ?? 0) !== (int) $currencyId
+            || ! $sourceAccount
+            || (int) $sourceAccount->tenant_id !== $tenantId
+            || $sourceAccount->acc_no !== '1201'
+            || $sourceAccount->type !== 'أصول'
+            || ! $destinationAccount
+            || (int) $destinationAccount->tenant_id !== $tenantId) {
             throw ValidationException::withMessages([
-                'request_key' => 'مفتاح الطلب مستخدم بالفعل مع بيانات مختلفة.',
+                'request_key' => 'مفتاح الطلب مستخدم بالفعل أو أن سجل التحصيل المرتبط به غير مكتمل.',
             ]);
         }
 
         return (object) [
             'id' => (int) $existing->id,
             'company_id' => (int) $existing->company_id,
-            'amount' => number_format($this->amountToCents($existing->amount) / 100, 2, '.', ''),
-            'journal_entry_id' => $existing->journal_entry_id ? (int) $existing->journal_entry_id : null,
+            'amount' => $this->money($this->amountToCents($existing->amount)),
+            'journal_entry_id' => (int) $existing->journal_entry_id,
             'replayed' => true,
         ];
     }
 
     private function amountToCents(mixed $amount): int
     {
-        return (int) round((float) $amount * 100);
+        $value = trim((string) $amount);
+        if (! preg_match('/^(\d+)(?:\.(\d{1,2}))?$/D', $value, $matches)) {
+            throw ValidationException::withMessages([
+                'amount' => 'أدخل مبلغًا صحيحًا بدقتين عشريتين كحد أقصى.',
+            ]);
+        }
+
+        return ((int) $matches[1] * 100) + (int) str_pad($matches[2] ?? '', 2, '0');
+    }
+
+    private function money(int $cents): string
+    {
+        return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 }

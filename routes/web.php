@@ -261,6 +261,8 @@ Route::middleware(['admin', 'system-permission'])->group(function(){
      Route::delete('/operation-resources/extras/{extra}', [OperationResourcesController::class, 'archiveExtra'])->name('accounting.extras.destroy');
      Route::get('/operation-resources/company-prices', [OperationResourcesController::class, 'companyPrices'])->name('accounting.company-prices');
      Route::post('/operation-resources/company-prices', [OperationResourcesController::class, 'saveCompanyPrice'])->name('accounting.company-prices.save');
+     Route::get('/operation-resources/currency-rates', [OperationResourcesController::class, 'currencyRates'])->name('accounting.currency-rates');
+     Route::put('/operation-resources/currency-rates', [OperationResourcesController::class, 'updateCurrencyRates'])->name('accounting.currency-rates.update');
      Route::get('/operation-resources/boats', [OperationResourcesController::class, 'boats'])->name('accounting.boats');
      Route::post('/operation-resources/boats', [OperationResourcesController::class, 'storeBoat'])->name('accounting.boats.store');
      Route::put('/operation-resources/boats/{boat}', [OperationResourcesController::class, 'updateBoat'])->name('accounting.boats.update');

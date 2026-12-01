@@ -387,7 +387,7 @@ class CompanyStatementTest extends TestCase
             ->get(route('accounting.company-statements', ['company_id' => $companyId]))
             ->assertOk()
             ->assertViewHas('transferFeatureAvailable', false)
-            ->assertSee('Company cashbox transfers are currently unavailable.')
+            ->assertSee('تحصيل الشركة غير متاح حاليًا.')
             ->assertDontSee(route('accounting.company-statements.transfer'));
 
         $this->post(route('accounting.company-statements.transfer'))->assertStatus(503);

@@ -661,10 +661,13 @@
                             class="form-control"
                             id="hotel_name"
                             list="hotel-options"
-                            placeholder="Type hotel name"
+                            placeholder="Select or type a hotel name"
                             autocomplete="off"
                             value="{{ old('hotel_name') }}"
                         >
+                        <p class="mt-1 text-xs text-slate-500">
+                            Select a listed hotel or type a hotel name. A pickup time is required for a hotel entered manually.
+                        </p>
 
                         <input
                             type="hidden"
@@ -1202,37 +1205,20 @@
                     hotelId.value =
                         selectedHotel.dataset.hotelId || '';
 
-                    if (selectedHotel.dataset.pickupTime) {
-
-                        pickupTime.value =
-                            selectedHotel.dataset.pickupTime;
-
-                    }
+                    pickupTime.value =
+                        selectedHotel.dataset.pickupTime || '';
 
                 } else {
+
+                    if (hotelId.value) {
+                        pickupTime.value = '';
+                    }
 
                     hotelId.value = '';
 
                 }
 
             });
-
-
-            /*
-            |--------------------------------------------------------------------------
-            | Restore hotel ID after error
-            |--------------------------------------------------------------------------
-            */
-
-            const currentHotel = Array.from(hotelOptions)
-                .find(option => option.value === hotelName.value);
-
-            if (currentHotel) {
-
-                hotelId.value =
-                    currentHotel.dataset.hotelId || '';
-
-            }
         }
 
     });

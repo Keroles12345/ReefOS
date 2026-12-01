@@ -8,6 +8,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -44,12 +45,19 @@ class TripHotelReportController extends Controller
 
         $tenantId = TenantContext::id();
         $operations = $this->operationsInRange($from, $to, $tenantId);
+        $hasCustomHotelName = Schema::hasColumn('operations', 'custom_hotel_name');
+        $hotelNameExpression = $hasCustomHotelName
+            ? "COALESCE(NULLIF(TRIM(o.custom_hotel_name), ''), h.name)"
+            : 'h.name';
+        $unassignedExpression = $hasCustomHotelName
+            ? "o.trip_hotel_id IS NULL AND NULLIF(TRIM(o.custom_hotel_name), '') IS NULL"
+            : 'o.trip_hotel_id IS NULL';
 
         $summaryTotals = (clone $operations)
             ->selectRaw(
                 'COUNT(*) AS bookings, '.
                 'COALESCE(SUM(COALESCE(o.adults, 0) + COALESCE(o.children, 0) + COALESCE(o.infants, 0)), 0) AS passengers, '.
-                'COALESCE(SUM(CASE WHEN o.trip_hotel_id IS NULL THEN 1 ELSE 0 END), 0) AS unassigned_bookings'
+                "COALESCE(SUM(CASE WHEN {$unassignedExpression} THEN 1 ELSE 0 END), 0) AS unassigned_bookings"
             )
             ->first();
 
@@ -68,23 +76,30 @@ class TripHotelReportController extends Controller
             ->get();
 
         $hotelReports = (clone $operations)
-            ->join('trips_hotels as th', function ($join) use ($tenantId): void {
+            ->leftJoin('trips_hotels as th', function ($join) use ($tenantId): void {
                 $join->on('th.id', '=', 'o.trip_hotel_id')
                     ->on('th.trip_id', '=', 'o.id_trip')
                     ->whereColumn('th.tenant_id', 'o.tenant_id')
                     ->where('th.tenant_id', $tenantId);
             })
-            ->join('hotels as h', function ($join) use ($tenantId): void {
+            ->leftJoin('hotels as h', function ($join) use ($tenantId): void {
                 $join->on('h.id', '=', 'th.hotel_id')
                     ->whereColumn('h.tenant_id', 'th.tenant_id')
                     ->where('h.tenant_id', $tenantId);
             })
             ->selectRaw(
-                'h.id AS hotel_id, h.name AS hotel_name, COUNT(*) AS bookings, '.
+                "h.id AS hotel_id, {$hotelNameExpression} AS hotel_name, COUNT(*) AS bookings, ".
                 'COALESCE(SUM(COALESCE(o.adults, 0) + COALESCE(o.children, 0) + COALESCE(o.infants, 0)), 0) AS passengers'
             )
+            ->where(function ($query) use ($hasCustomHotelName): void {
+                $query->whereNotNull('h.id');
+                if ($hasCustomHotelName) {
+                    $query->orWhereRaw("NULLIF(TRIM(o.custom_hotel_name), '') IS NOT NULL");
+                }
+            })
             ->groupBy('h.id', 'h.name')
-            ->orderBy('h.name')
+            ->when($hasCustomHotelName, fn ($query) => $query->groupBy('o.custom_hotel_name'))
+            ->orderBy('hotel_name')
             ->get();
 
         $statusRows = (clone $operations)
@@ -132,7 +147,7 @@ class TripHotelReportController extends Controller
                 ->select([
                     'o.booking_id AS booking_id',
                     't.name AS trip_name',
-                    'h.name AS hotel_name',
+                    DB::raw("{$hotelNameExpression} AS hotel_name"),
                     'o.trip_date AS trip_date',
                     'o.adults AS adults',
                     'o.children AS children',

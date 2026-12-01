@@ -72,6 +72,7 @@ class StaffRegionAccessTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('id_trip');
             $table->unsignedBigInteger('trip_hotel_id')->nullable();
+            $table->string('custom_hotel_name')->nullable();
             $table->string('status')->default('complete');
             $table->timestamps();
         });
@@ -130,14 +131,25 @@ class StaffRegionAccessTest extends TestCase
         $inactiveLink = Trips_hotels::create(['trip_id' => $inactiveTrip->id, 'hotel_id' => $inactiveHotel->id, 'status' => true]);
         $mismatchedLink = Trips_hotels::create(['trip_id' => $mismatchedTrip->id, 'hotel_id' => $otherHotel->id, 'status' => true]);
 
+        $manualTrip = Trips::create(['name' => 'Manual hotel trip', 'region_id' => $allowedRegion->id, 'status' => true]);
         $visibleTripIds = StaffRegionAccess::tripQuery($staff)->pluck('trips.id')->all();
         DB::table('operations')->insert([
-            ['id_trip' => $allowedTrip->id, 'trip_hotel_id' => $allowedLink->id, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
-            ['id_trip' => $otherTrip->id, 'trip_hotel_id' => $otherLink->id, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
-            ['id_trip' => $inactiveTrip->id, 'trip_hotel_id' => $inactiveLink->id, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
-            ['id_trip' => $mismatchedTrip->id, 'trip_hotel_id' => $mismatchedLink->id, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
+            ['id_trip' => $allowedTrip->id, 'trip_hotel_id' => $allowedLink->id, 'custom_hotel_name' => null, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
+            ['id_trip' => $otherTrip->id, 'trip_hotel_id' => $otherLink->id, 'custom_hotel_name' => null, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
+            ['id_trip' => $inactiveTrip->id, 'trip_hotel_id' => $inactiveLink->id, 'custom_hotel_name' => null, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
+            ['id_trip' => $mismatchedTrip->id, 'trip_hotel_id' => $mismatchedLink->id, 'custom_hotel_name' => null, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
+            ['id_trip' => $manualTrip->id, 'trip_hotel_id' => null, 'custom_hotel_name' => 'Walk-in hotel', 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
+            ['id_trip' => $manualTrip->id, 'trip_hotel_id' => null, 'custom_hotel_name' => null, 'status' => 'complete', 'created_at' => now(), 'updated_at' => now()],
         ]);
-        $visibleOperationIds = StaffRegionAccess::operationQuery($staff)->pluck('operations.id')->all();
+        $allowedOperationId = DB::table('operations')
+            ->where('id_trip', $allowedTrip->id)
+            ->value('id');
+        $manualOperationId = DB::table('operations')
+            ->where('id_trip', $manualTrip->id)
+            ->value('id');
+        $visibleOperationIds = StaffRegionAccess::operationQuery($staff)
+            ->pluck('operations.id')
+            ->all();
         DB::table('boats')->insert([
             ['region_id' => $allowedRegion->id, 'name' => 'Allowed boat', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
             ['region_id' => $otherRegion->id, 'name' => 'Other boat', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
@@ -147,13 +159,30 @@ class StaffRegionAccessTest extends TestCase
             ['region_id' => $otherRegion->id, 'name' => 'Other vehicle', 'status' => 'active'],
         ]);
 
-        $this->assertSame([$allowedTrip->id], $visibleTripIds);
-        $this->assertSame([1], $visibleOperationIds);
+        $this->assertEqualsCanonicalizing(
+            [$allowedTrip->id, $mismatchedTrip->id, $manualTrip->id],
+            $visibleTripIds,
+        );
+        $this->assertEqualsCanonicalizing(
+            [$allowedOperationId, $manualOperationId],
+            $visibleOperationIds,
+        );
         $this->assertSame(['Allowed boat'], StaffRegionAccess::boatQuery($staff)->pluck('name')->all());
         $this->assertSame(['Allowed vehicle'], StaffRegionAccess::vehicleQuery($staff)->pluck('name')->all());
         $this->assertTrue(StaffRegionAccess::canAccessTripHotel($allowedLink->id, $allowedTrip->id, $staff));
         $this->assertFalse(StaffRegionAccess::canAccessTripHotel($otherLink->id, $otherTrip->id, $staff));
         $this->assertFalse(StaffRegionAccess::canAccessTripHotel($inactiveLink->id, $inactiveTrip->id, $staff));
         $this->assertFalse(StaffRegionAccess::canAccessTripHotel($mismatchedLink->id, $mismatchedTrip->id, $staff));
+
+        Schema::table('operations', function (Blueprint $table): void {
+            $table->dropColumn('custom_hotel_name');
+        });
+        $visibleBeforeMigrationIds = StaffRegionAccess::operationQuery($staff)
+            ->pluck('operations.id')
+            ->all();
+        $this->assertEqualsCanonicalizing(
+            [$allowedOperationId, $manualOperationId, $manualOperationId + 1],
+            $visibleBeforeMigrationIds,
+        );
     }
 }

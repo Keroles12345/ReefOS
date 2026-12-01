@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -74,7 +75,7 @@ class StaffOperations extends Controller
             ->where('h.region_id', $tripModel->region_id)
             ->select('th.id', 'h.name', 'th.pickup_time')
             ->get();
-        $currencies = Currencies::all();
+        $currencies = currency()->allForTenant();
         $companies = Companies::query()
             ->where('tenant_id', $staff->tenant_id)
             ->where('status', true)
@@ -86,10 +87,6 @@ class StaffOperations extends Controller
             ->where('id_trip', $tripModel->id)
             ->where('id_currency', Currencies::query()->where('code', 'EGP')->value('id'))
             ->first();
-        if ($hotels->isEmpty()) {
-            return back()->with('error', 'لا توجد فنادق متاحة لهذه الرحلة.');
-        }
-
         // Get active extras
         $exterTrips = Extras::where('status', 1)->get();
 
@@ -330,8 +327,9 @@ class StaffOperations extends Controller
 
                 'customer_id' => ['nullable', 'integer', 'tenant_exists:customers,id'],
 
-                'hotel_id' => ['required', 'integer', 'tenant_exists:trips_hotels,id'],
-                'pick_time' => ['nullable'],
+                'hotel_id' => ['nullable', 'integer', 'tenant_exists:trips_hotels,id'],
+                'hotel_name' => ['nullable', 'string', 'max:255'],
+                'pick_time' => ['nullable', 'date_format:H:i'],
 
                 'currency_id' => [
                     'required',
@@ -374,15 +372,47 @@ class StaffOperations extends Controller
                 $selectedCustomerId = isset($validated['customer_id'])
                     ? (int) $validated['customer_id']
                     : null;
+                $hotelId = isset($validated['hotel_id'])
+                    ? (int) $validated['hotel_id']
+                    : null;
+                $customHotelName = trim((string) ($validated['hotel_name'] ?? ''));
+                $staff = Auth::guard('staff')->user();
+                $hasCustomHotelName = Schema::hasColumn('operations', 'custom_hotel_name');
 
-                if (! StaffRegionAccess::canAccessTripHotel(
-                    (int) $validated['hotel_id'],
-                    (int) $operation->id_trip,
-                    Auth::guard('staff')->user()
-                )) {
-                    throw ValidationException::withMessages([
-                        'hotel_id' => 'الفندق المحدد لا يتبع إحدى المناطق المصرح بها لحسابك.',
-                    ]);
+                if ($hotelId !== null) {
+                    if (! StaffRegionAccess::canAccessTripHotel(
+                        $hotelId,
+                        (int) $operation->id_trip,
+                        $staff
+                    )) {
+                        throw ValidationException::withMessages([
+                            'hotel_id' => 'الفندق المحدد لا يتبع إحدى المناطق المصرح بها لحسابك.',
+                        ]);
+                    }
+                } else {
+                    if (! $hasCustomHotelName) {
+                        throw ValidationException::withMessages([
+                            'hotel_name' => 'الإدخال اليدوي للفندق غير متاح حتى تطبيق تحديث قاعدة البيانات.',
+                        ]);
+                    }
+
+                    if ($customHotelName === '') {
+                        throw ValidationException::withMessages([
+                            'hotel_name' => 'يرجى اختيار فندق أو كتابة اسم الفندق.',
+                        ]);
+                    }
+
+                    if (empty($validated['pick_time'])) {
+                        throw ValidationException::withMessages([
+                            'pick_time' => 'يرجى تحديد وقت الالتقاط للفندق المكتوب يدويًا.',
+                        ]);
+                    }
+
+                    if (! StaffRegionAccess::canAccessTrip((int) $operation->id_trip, $staff)) {
+                        throw ValidationException::withMessages([
+                            'hotel_name' => 'الرحلة المحددة لا تتبع إحدى المناطق المصرح بها لحسابك.',
+                        ]);
+                    }
                 }
 
                 /*
@@ -562,6 +592,12 @@ class StaffOperations extends Controller
                 |--------------------------------------------------------------------------
                 */
 
+                if ($hasCustomHotelName) {
+                    $operation->custom_hotel_name = $hotelId === null
+                        ? $customHotelName
+                        : null;
+                }
+
                 $operation->update([
 
                     'id_company' => $company->id,
@@ -574,7 +610,7 @@ class StaffOperations extends Controller
 
                     'trip_time' => $validated['trip_time'],
 
-                    'trip_hotel_id' => $validated['hotel_id'] ?? null,
+                    'trip_hotel_id' => $hotelId,
 
                     'id_currency' => $validated['currency_id'],
 
@@ -827,6 +863,8 @@ class StaffOperations extends Controller
 
     public function ticketDownloadPage(Ticket $ticket)
     {
+        $ticket->loadMissing(['operation.currency', 'operation.tripHotel.hotel']);
+
         return view('staff.Operations.ticket-download', [
             'ticket' => $ticket,
             'pdfUrl' => route('operation.ticket.pdf', $ticket),
@@ -835,7 +873,7 @@ class StaffOperations extends Controller
 
     public function ticketPdf(Ticket $ticket)
     {
-        $ticket->load('operation');
+        $ticket->loadMissing(['operation.currency', 'operation.tripHotel.hotel']);
         $linkUrl = route('operation.ticket', $ticket->token);
         $render = new Svg;
         $render->setWidth(200);
@@ -843,7 +881,7 @@ class StaffOperations extends Controller
         $qrCode = base64_encode((new Writer($render))->writeString($linkUrl));
         $pdf = Pdf::loadView('staff.Operations.ticket-pdf', compact('qrCode', 'ticket'));
 
-        return $pdf->download($ticket->ticket_code.'.pdf');
+        return $pdf->download(($ticket->operation?->booking_id ?: $ticket->ticket_code).'.pdf');
     }
 
     public function showTicket(string $token)
@@ -851,7 +889,7 @@ class StaffOperations extends Controller
         $ticket = Ticket::query()
             ->where('token', $token)
             ->firstOrFail();
-        $ticket->load('operation');
+        $ticket->loadMissing(['operation.currency', 'operation.tripHotel.hotel']);
 
         if (
             $ticket->status == 'active' &&

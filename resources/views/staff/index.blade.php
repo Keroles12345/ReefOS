@@ -76,8 +76,8 @@
                             @forelse($operations as $operation)
                                 <tr>
                                     <td class="num">{{ $operation->booking_id }}</td>
-                                    <td>{{ $operation->tripHotel?->hotel?->name ?? '—' }}</td>
-                                    <td>{{ $operation->tripHotel?->hotel?->region?->name ?? '—' }}</td>
+                                    <td>{{ $operation->custom_hotel_name ?: ($operation->tripHotel?->hotel?->name ?? '—') }}</td>
+                                    <td>{{ $operation->tripHotel?->hotel?->region?->name ?? $operation->trip?->region?->name ?? '—' }}</td>
                                     <td class="num">{{ $operation->trip_date?->format('Y-m-d') ?? '—' }}</td>
                                     <td>{{ $operation->status }}</td>
                                 </tr>

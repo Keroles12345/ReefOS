@@ -67,6 +67,7 @@ class DailyOpsSaveScopingTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('id_trip');
             $table->unsignedBigInteger('trip_hotel_id');
+            $table->string('custom_hotel_name')->nullable();
             $table->date('trip_date');
             $table->string('status');
             $table->timestamps();

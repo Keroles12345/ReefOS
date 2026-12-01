@@ -131,6 +131,69 @@ class OperationResourcesController extends Controller
         ]) + ['status' => $request->boolean('status', true)];
     }
 
+    public function currencyRates()
+    {
+        $currencies = Currencies::query()
+            ->where('is_active', true)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get();
+
+        $overrides = \App\Support\TenantDatabase::table('tenant_currency_rates')
+            ->pluck('exchange_rate', 'currency_id');
+
+        $currencies->each(function (Currencies $currency) use ($overrides): void {
+            $currency->effective_exchange_rate = $overrides->has($currency->id)
+                ? (float) $overrides->get($currency->id)
+                : (float) $currency->exchange_rate;
+        });
+
+        return view('admin.pages.currency_rates', $this->pageData([
+            'currencies' => $currencies,
+        ]));
+    }
+
+    public function updateCurrencyRates(Request $request)
+    {
+        $data = $request->validate([
+            'rates' => ['required', 'array'],
+            'rates.*' => ['required', 'numeric', 'min:0.000001', 'max:999999999.999999'],
+        ]);
+
+        $tenantId = \App\Support\TenantContext::id();
+        abort_if($tenantId === null, 403);
+
+        $currencyIds = Currencies::query()
+            ->where('is_active', true)
+            ->pluck('id')
+            ->map(fn ($id) => (string) $id)
+            ->all();
+
+        foreach ($data['rates'] as $currencyId => $rate) {
+            if (! in_array((string) $currencyId, $currencyIds, true)) {
+                abort(422, 'العملة المحددة غير صالحة.');
+            }
+
+            $currency = Currencies::query()->findOrFail((int) $currencyId);
+            $exchangeRate = $currency->code === 'EGP' ? 1 : (float) $rate;
+
+            \App\Support\TenantDatabase::table('tenant_currency_rates')->updateOrInsert(
+                ['tenant_id' => $tenantId, 'currency_id' => $currency->id],
+                [
+                    'exchange_rate' => $exchangeRate,
+                    'updated_at' => now(),
+                    'created_at' => now(),
+                ],
+            );
+        }
+
+        $this->audit('تعديل أسعار صرف العملات', 'تم تحديث أسعار صرف العملات للشركة.');
+
+        return redirect()
+            ->route('accounting.currency-rates')
+            ->with('status', 'تم حفظ أسعار صرف العملات بنجاح.');
+    }
+
     public function companyPrices()
     {
         $currency = Currencies::query()->where('code', 'EGP')->firstOrFail();

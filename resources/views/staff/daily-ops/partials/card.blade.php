@@ -1,5 +1,6 @@
 @php
     $pickup = $operation->time_pickup ?: ($operation->trip_time ?: '—');
+    $hotelName = $operation->custom_hotel_name ?: ($operation->tripHotel?->hotel?->name ?? '?');
     $pax    = (int) $operation->adults + (int) $operation->children;
     $isCancelled = strtolower(trim((string) ($operation->status ?? ''))) === 'cancel';
 @endphp
@@ -19,7 +20,7 @@
     data-active="{{ $isCancelled ? '0' : '1' }}"
     data-adults="{{ (int) $operation->adults }}"
     data-children="{{ (int) $operation->children }}"
-    data-search="{{ \Illuminate\Support\Str::lower('#' . $operation->booking_id . ' ' . ($operation->trip?->name ?? '') . ' ' . ($operation->tripHotel?->hotel?->name ?? '') . ' ' . ($operation->time_pickup ?: $operation->trip_time ?: '')) }}">
+    data-search="{{ \Illuminate\Support\Str::lower('#' . $operation->booking_id . ' ' . ($operation->trip?->name ?? '') . ' ' . $hotelName . ' ' . ($operation->time_pickup ?: $operation->trip_time ?: '')) }}">
 
     <div class="card-topline flex items-center justify-between gap-2">
         <strong class="whitespace-nowrap text-sm font-semibold text-slate-900">{{ __('حجز #:booking', ['booking' => $operation->booking_id]) }}</strong>
@@ -47,7 +48,7 @@
         </div>
         <div class="flex min-w-0 items-start gap-1.5">
             <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16"/><path d="M15 9h4a1 1 0 0 1 1 1v11"/><path d="M8 8h3M8 12h3M8 16h3M3 21h18"/></svg>
-            <span class="sr-only">{{ __('الفندق:') }}</span><span class="min-w-0 break-words">{{ $operation->tripHotel?->hotel?->name ?? '?' }}</span>
+            <span class="sr-only">{{ __('الفندق:') }}</span><span class="min-w-0 break-words">{{ $hotelName }}</span>
         </div>
     </div>
 </article>

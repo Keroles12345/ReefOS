@@ -43,7 +43,7 @@
                     </div>
 
                     <div class="mt-8 flex flex-col gap-3 sm:flex-row">
-                        <a id="ticket-download-button" href="{{ $pdfUrl }}" download="{{ $ticket->ticket_code }}.pdf" class="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-700 px-5 py-3 font-bold text-white shadow-lg shadow-cyan-900/10 transition hover:-translate-y-0.5 hover:bg-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-200">
+                        <a id="ticket-download-button" href="{{ $pdfUrl }}" download="{{ $ticket->operation?->booking_id ?: $ticket->ticket_code }}.pdf" class="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-700 px-5 py-3 font-bold text-white shadow-lg shadow-cyan-900/10 transition hover:-translate-y-0.5 hover:bg-cyan-800 focus:outline-none focus:ring-4 focus:ring-cyan-200">
                             {{ __('تنزيل التذكرة PDF') }}
                         </a>
                         <a href="{{ route('operatoins.dashboard') }}" class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 font-bold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-slate-100">
@@ -62,7 +62,7 @@
                     </div>
                     <div class="rounded-xl border border-dashed border-slate-300 bg-white p-4">
                         <p class="text-xs font-semibold text-slate-400">رقم الحجز</p>
-                        <p class="mt-2 break-all font-mono text-lg font-extrabold tracking-wide text-slate-900">{{ $ticket->ticket_code }}</p>
+                        <p class="mt-2 break-all font-mono text-lg font-extrabold tracking-wide text-slate-900">{{ $ticket->operation?->booking_id ?? '—' }}</p>
                     </div>
                     <div class="mt-4 flex items-center gap-3 text-sm text-slate-500">
                         <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-cyan-700 shadow-sm">

@@ -94,6 +94,9 @@
             @systemPermission('company_prices', 'view')
             <a href="{{ route('accounting.company-prices') }}" class="{{ request()->is('operation-resources/company-prices') ? 'active' : '' }}"><span class="ic">💰</span>{{ __('أسعار الشركات') }}</a>
             @endsystemPermission
+            @systemPermission('currency_rates', 'view')
+            <a href="{{ route('accounting.currency-rates') }}" class="{{ request()->is('operation-resources/currency-rates') ? 'active' : '' }}"><span class="ic">💱</span>{{ __('أسعار صرف العملات') }}</a>
+            @endsystemPermission
             @systemPermission('extras', 'view')
             <a href="{{ route('accounting.extras') }}" class="{{ request()->is('operation-resources/extras') ? 'active' : '' }}"><span class="ic">✨</span>{{ __('الخدمات الإضافية') }}</a>
             @endsystemPermission

@@ -102,20 +102,30 @@
 <body>
 
 @php
-    $tripDate = $ticket->operation->trip_date
-        ? \Carbon\Carbon::parse($ticket->operation->trip_date)->format('d M Y')
+    $operation = $ticket->operation;
+    $ticketSerial = $operation->booking_id ?? '—';
+    $pickupLocation = trim((string) ($operation->custom_hotel_name
+        ?: ($operation->tripHotel?->hotel?->name ?? '')));
+    $pickupTimeValue = $operation->time_pickup
+        ?: ($operation->tripHotel?->pickup_time ?: $operation->trip_time);
+    $pickupTime = $pickupTimeValue
+        ? \Carbon\Carbon::parse($pickupTimeValue)->format('h:i A')
         : '';
-    $tripTime = $ticket->operation->trip_time
-        ? \Carbon\Carbon::parse($ticket->operation->trip_time)->format('h:i A')
+    $currencyLabel = $operation->currency?->code ?: ($operation->currency?->symbol ?? '');
+    $tripDate = $operation->trip_date
+        ? \Carbon\Carbon::parse($operation->trip_date)->format('d M Y')
+        : '';
+    $tripTime = $operation->trip_time
+        ? \Carbon\Carbon::parse($operation->trip_time)->format('h:i A')
         : '';
 
     $guestsParts = [];
-    $guestsParts[] = $ticket->operation->adults . ' Adult' . ($ticket->operation->adults > 1 ? 's' : '');
-    if ($ticket->operation->children > 0) {
-        $guestsParts[] = $ticket->operation->children . ' Child' . ($ticket->operation->children > 1 ? 'ren' : '');
+    $guestsParts[] = $operation->adults . ' Adult' . ($operation->adults > 1 ? 's' : '');
+    if ($operation->children > 0) {
+        $guestsParts[] = $operation->children . ' Child' . ($operation->children > 1 ? 'ren' : '');
     }
-    if ($ticket->operation->infants > 0) {
-        $guestsParts[] = $ticket->operation->infants . ' Infant' . ($ticket->operation->infants > 1 ? 's' : '');
+    if ($operation->infants > 0) {
+        $guestsParts[] = $operation->infants . ' Infant' . ($operation->infants > 1 ? 's' : '');
     }
     $guestsText = implode(', ', $guestsParts);
 @endphp
@@ -191,7 +201,7 @@
             <div class="meta-panel">
                 <div class="meta-block">
                     <div class="meta-label">Booking No.</div>
-                    <div class="meta-value">{{ $ticket->ticket_code }}</div>
+                    <div class="meta-value">{{ $ticketSerial }}</div>
                 </div>
                 <div class="meta-block">
                     <div class="meta-label">Company</div>
@@ -200,6 +210,14 @@
                 <div class="meta-block">
                     <div class="meta-label">Trip</div>
                     <div class="meta-value">{{ $ticket->operation->trip_name ?? 'Hurghada Speed Trip' }}</div>
+                </div>
+                <div class="meta-block">
+                    <div class="meta-label">Paid</div>
+                    <div class="meta-value">{{ number_format((float) $operation->amount_paid, 2, '.', ',') }} {{ $currencyLabel }}</div>
+                </div>
+                <div class="meta-block">
+                    <div class="meta-label">Remaining</div>
+                    <div class="meta-value">{{ number_format((float) $operation->amount_remaining, 2, '.', ',') }} {{ $currencyLabel }}</div>
                 </div>
             </div>
 
@@ -211,7 +229,7 @@
                 <div class="qr-frame">
                     <img src="data:image/svg+xml;base64,{{ $qrCode }}" alt="Ticket verification QR code">
                 </div>
-                <div class="qr-code-text">{{ $ticket->ticket_code }}</div>
+                <div class="qr-code-text">{{ $ticketSerial }}</div>
 
                 <div class="notch notch-bottom"></div>
             </div>
@@ -219,6 +237,13 @@
         </div>
     </div>
 
+    <div class="footer-note">
+        <strong>Transfer:</strong> {{ $pickupLocation !== '' ? 'Yes' : 'No' }}
+        @if($pickupLocation !== '')
+            &nbsp;|&nbsp; <strong>Pickup:</strong> {{ $pickupLocation }}
+            &nbsp;|&nbsp; <strong>Pickup time:</strong> {{ $pickupTime ?: '—' }}
+        @endif
+    </div>
     <div class="footer-note">Please keep this ticket and show it when requested.</div>
 
 </div>

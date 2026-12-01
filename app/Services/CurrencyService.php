@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Currencies;
+use App\Support\TenantContext;
+use App\Support\TenantDatabase;
 
 class CurrencyService
 {
@@ -53,13 +55,45 @@ class CurrencyService
     // Convert from default currency to selected currency
     public function convert(float $amount): float
     {
-        return $amount / (float) $this->selected()->exchange_rate;
+        return $amount / $this->rate();
     }
 
     // Get selected currency exchange rate
     public function rate(): float
     {
-        return (float) $this->selected()->exchange_rate;
+        $currency = $this->selected();
+        $tenantId = TenantContext::id();
+        if ($tenantId !== null) {
+            $override = TenantDatabase::table('tenant_currency_rates')
+                ->where('currency_id', $currency->id)
+                ->value('exchange_rate');
+            if ($override !== null) {
+                return (float) $override;
+            }
+        }
+
+        return (float) $currency->exchange_rate;
+    }
+
+    public function allForTenant()
+    {
+        $tenantId = TenantContext::id();
+        $overrides = $tenantId === null
+            ? collect()
+            : collect(TenantDatabase::table('tenant_currency_rates')->pluck('exchange_rate', 'currency_id'));
+
+        return Currencies::query()
+            ->where('is_active', true)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get()
+            ->map(function (Currencies $currency) use ($overrides) {
+                if ($overrides->has($currency->id)) {
+                    $currency->exchange_rate = (float) $overrides->get($currency->id);
+                }
+
+                return $currency;
+            });
     }
 
     // Get selected currency code

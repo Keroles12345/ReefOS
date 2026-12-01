@@ -18,6 +18,7 @@ class operations extends Model
         'supplier_id',
         'customer_id',
         'trip_hotel_id',
+        'custom_hotel_name',
         'id_currency',
         'trip_date',
         'trip_time',

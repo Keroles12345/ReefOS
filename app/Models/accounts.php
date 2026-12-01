@@ -18,9 +18,14 @@ class accounts extends Model
         'opening_balance',
         'budget',
         'is_system',
-
+        'is_cashbox',
+        'is_active',
     ];
 
-    protected $casts = ['is_system' => 'boolean'];
+    protected $casts = [
+        'is_system' => 'boolean',
+        'is_cashbox' => 'boolean',
+        'is_active' => 'boolean',
+    ];
 
 }

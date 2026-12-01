@@ -34,6 +34,9 @@
     .company-statements .collection-balance{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;margin:16px 0 0;padding:16px;border:1px solid var(--reef-line);border-radius:14px;background:#f7f9fb}
     .company-statements .collection-balance-label{color:var(--reef-muted);font-size:13px}
     .company-statements .collection-balance-value{font-size:22px;font-weight:750;color:var(--reef-ink);font-variant-numeric:tabular-nums}
+    .company-statements .collection-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-top:14px}
+    .company-statements .collection-metric{padding:12px;border:1px solid var(--reef-line);border-radius:11px;background:#f7f9fb}
+    .company-statements .collection-metric strong{display:block;margin-top:6px;font-size:17px;font-variant-numeric:tabular-nums}
     .company-statements .deposit-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;align-items:end}
     .company-statements .deposit-form label{display:grid;gap:7px;font-size:13px;font-weight:700}
     .company-statements .deposit-field{width:100%;min-height:44px;padding:10px 12px;border:1px solid #d5dee6;border-radius:10px;background:#fff;color:var(--reef-ink)}
@@ -61,7 +64,7 @@
   @endif
   @if($errors->any())
     <div class="statement-alert statement-error" role="alert" aria-live="assertive">
-      <p>{{ __('تعذر تسجيل التوريد. راجع البيانات وحاول مرة أخرى.') }}</p>
+      <p>{{ __('تعذر تسجيل التحصيل. راجع البيانات وحاول مرة أخرى.') }}</p>
       <ul>
         @foreach($errors->all() as $error)
           <li>{{ $error }}</li>
@@ -106,64 +109,96 @@
 
       @if(!$transferFeatureAvailable)
         <section class="statement-panel statement-alert statement-error" role="alert">
-          <strong>{{ __('توريد الشركة للصندوق غير متاح حاليًا.') }}</strong>
-          <p>{{ __('يجب تجهيز مخطط قاعدة البيانات قبل تفعيل تسجيل التوريدات. لم يتم تسجيل أي تحويل.') }}</p>
+          <strong>{{ __('تحصيل الشركة غير متاح حاليًا.') }}</strong>
+          <p>{{ __('يجب تجهيز مخطط قاعدة البيانات قبل تفعيل التحصيل. لم يتم تسجيل أي قيد.') }}</p>
         </section>
       @else
       <section class="statement-panel" aria-labelledby="company-collection-title">
-        <h3 id="company-collection-title">{{ __('توريد متحصلات الشركة للصندوق') }}</h3>
+        <h3 id="company-collection-title">{{ __('تحصيل عام من الشركة') }}</h3>
         <div class="collection-balance" role="status">
-          <span class="collection-balance-label">{{ __('الرصيد المتاح للتوريد من مستحقات الشركة (جنيه مصري)') }}</span>
-          <strong class="collection-balance-value">{{ number_format((float) $collectionBalance, 2) }} {{ __('جنيه مصري (EGP)') }}</strong>
+          <span class="collection-balance-label">{{ __('الرصيد الحالي المثبت القابل للتحصيل من حساب 1201') }}</span>
+          <strong class="collection-balance-value">
+            @if($collectionBalance['ready'] && !$collectionBalance['reconciliation_blocked'])
+              {{ $collectionBalance['remaining_balance'] }} {{ __('جنيه مصري (EGP)') }}
+            @else
+              {{ __('غير متاح حتى اكتمال التسوية') }}
+            @endif
+          </strong>
         </div>
-        <p class="deposit-exclusion-note" role="note">{{ __('الرصيد يعكس المتحصلات المؤهلة من حجوزات EGP المرحلة حديثًا فقط. لا تشمل هذه العملية القيود المرحلة قبل تفعيلها، كما تُستبعد العملات غير EGP والحجوزات بلا عملة أو بعملة غير معيّنة.') }}</p>
+        <div class="collection-metrics" aria-label="{{ __('تفاصيل رصيد التحصيل') }}">
+          <div class="collection-metric"><span class="metric-label">{{ __('الرصيد الافتتاحي المثبت') }}</span><strong>{{ $collectionBalance['opening_balance'] ?? '0.00' }} EGP</strong></div>
+          <div class="collection-metric"><span class="metric-label">{{ __('التحصيلات السابقة المرتبطة بقيود 1201') }}</span><strong>{{ $collectionBalance['previous_collections'] ?? '0.00' }} EGP</strong></div>
+          <div class="collection-metric"><span class="metric-label">{{ __('المتبقي الحالي') }}</span><strong id="collection-current-balance">{{ $collectionBalance['remaining_balance'] ?? '0.00' }} EGP</strong></div>
+          <div class="collection-metric"><span class="metric-label">{{ __('المتبقي بعد المبلغ المقترح') }}</span><strong id="collection-proposed-balance">{{ $collectionBalance['remaining_balance'] ?? '0.00' }} EGP</strong></div>
+        </div>
+        <p class="deposit-exclusion-note" role="note">
+          {{ __('يُحتسب هذا الرصيد من مبالغ مدين 1201 الفعلية في قيود حجوزات EGP المتوازنة والمرحّلة والمرتبطة بالعمليات فقط، بعد طرح التحصيلات السابقة المثبتة.') }}
+          {{ __('لا تُحتسب الحجوزات غير المرحلة أو الملغاة أو المستردة أو ذات معالجة استرداد غير محسومة، ولا العملات الأخرى أو أرصدة COM.') }}
+        </p>
+        @if(!empty($collectionBalance['block_reason']))
+          <p class="statement-alert statement-error" role="alert">{{ $collectionBalance['block_reason'] }}</p>
+        @endif
+        @if(!empty($collectionBalance['exclusions']))
+          <p class="deposit-exclusion-note" role="note">
+            {{ __('حجوزات مستبعدة حسب السبب:') }}
+            {{ __('عملة غير مدعومة: :count', ['count' => $collectionBalance['exclusions']['unsupported_currency'] ?? 0]) }}،
+            {{ __('ملغاة: :count', ['count' => $collectionBalance['exclusions']['cancelled'] ?? 0]) }}،
+            {{ __('مستردة أو استرداد غير محسوم: :count', ['count' => $collectionBalance['exclusions']['refunded_or_refund_pending'] ?? 0]) }}،
+            {{ __('غير مرحلة: :count', ['count' => $collectionBalance['exclusions']['unposted'] ?? 0]) }}،
+            {{ __('قيد غير متسق: :count', ['count' => $collectionBalance['exclusions']['unreconciled_journal'] ?? 0]) }}.
+          </p>
+        @endif
 
         @systemPermission('companies', 'create')
-          <form class="statement-panel deposit-panel" method="POST" action="{{ route('accounting.company-statements.transfer') }}" aria-label="{{ __('تسجيل توريد جزئي للصندوق') }}">
+          <form id="company-collection-form" class="statement-panel deposit-panel" method="POST" action="{{ route('accounting.company-statements.transfer') }}" aria-label="{{ __('تسجيل تحصيل عام من الشركة') }}">
             @csrf
             <input type="hidden" name="company_id" value="{{ $selectedCompany->id }}">
+            <input type="hidden" name="company_token" value="{{ $companyToken }}">
             <input type="hidden" name="request_key" value="{{ old('request_key', $requestKey) }}">
             <div class="deposit-form">
-              <label for="company-deposit-amount">{{ __('مبلغ التوريد بالجنيه المصري') }}
-                <input class="deposit-field" id="company-deposit-amount" type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" value="{{ old('amount') }}" required>
+              <label for="company-collection-amount">{{ __('مبلغ التحصيل بالجنيه المصري') }}
+                <input class="deposit-field" id="company-collection-amount" type="number" name="amount" min="0.01" max="{{ $collectionBalance['remaining_balance'] ?? '0.00' }}" step="0.01" inputmode="decimal" value="{{ old('amount') }}" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty()) required>
               </label>
-              <label for="company-deposit-date">{{ __('تاريخ التوريد') }}
-                <input class="deposit-field" id="company-deposit-date" type="date" name="deposit_date" value="{{ old('deposit_date', today()->toDateString()) }}" required>
-              </label>
-              <label for="company-deposit-region">{{ __('المنطقة النشطة') }}
-                <select class="deposit-field" id="company-deposit-region" name="region" required>
-                  <option value="">{{ __('اختر منطقة نشطة') }}</option>
-                  @foreach($regions as $region)
-                    <option value="{{ $region }}" @selected(old('region') === $region)>{{ $region }}</option>
+              <label for="company-collection-destination">{{ __('حساب الصندوق أو البنك') }}
+                <select class="deposit-field" id="company-collection-destination" name="destination_account_id" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty()) required>
+                  <option value="">{{ __('اختر حسابًا معتمدًا') }}</option>
+                  @foreach($cashboxAccounts as $account)
+                    <option value="{{ $account->id }}" @selected((string) old('destination_account_id') === (string) $account->id)>{{ $account->acc_no }} — {{ $account->name }}</option>
                   @endforeach
                 </select>
               </label>
-              <label for="company-deposit-notes">{{ __('ملاحظات (اختياري)') }}
-                <input class="deposit-field" id="company-deposit-notes" type="text" name="notes" value="{{ old('notes') }}">
+              <label for="company-collection-date">{{ __('تاريخ التحصيل') }}
+                <input class="deposit-field" id="company-collection-date" type="date" name="deposit_date" value="{{ old('deposit_date', today()->toDateString()) }}" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty()) required>
               </label>
-              <div class="deposit-fixed-target" aria-label="{{ __('جهة التوريد ثابتة') }}">
-                <small>{{ __('جهة التوريد') }}</small>
-                <strong>{{ __('الصندوق الحالي') }}</strong>
-              </div>
-              <button class="statement-button" type="submit">{{ __('تسجيل التوريد للصندوق') }}</button>
+              <label for="company-collection-reference">{{ __('رقم المرجع (اختياري)') }}
+                <input class="deposit-field" id="company-collection-reference" type="text" name="reference_number" maxlength="120" value="{{ old('reference_number') }}" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty())>
+              </label>
+              <label for="company-collection-notes">{{ __('ملاحظات (اختياري)') }}
+                <input class="deposit-field" id="company-collection-notes" type="text" name="notes" maxlength="1000" value="{{ old('notes') }}" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty())>
+              </label>
+              <button class="statement-button" type="submit" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty())>{{ __('تسجيل التحصيل') }}</button>
             </div>
-            @if($regions->isEmpty())
-              <p class="empty-state" role="status">{{ __('لا توجد منطقة نشطة متاحة. لا يمكن تسجيل التوريد حتى تتوفر منطقة نشطة.') }}</p>
+            @if($cashboxAccounts->isEmpty())
+              <p class="empty-state" role="status">{{ __('لا توجد حسابات أصول نشطة ومصرح بها كصندوق أو بنك. لم يتم تصنيف أي حساب تلقائيًا.') }}</p>
             @endif
           </form>
         @endsystemPermission
       </section>
 
       <section class="statement-panel" aria-labelledby="company-deposits-title">
-        <h3 id="company-deposits-title">{{ __('سجل توريدات الشركة للصندوق') }}</h3>
+        <h3 id="company-deposits-title">{{ __('سجل تحصيلات الشركة') }}</h3>
         <div class="table-scroll" role="region" aria-label="{{ __('جدول توريدات الشركة قابل للتمرير أفقيًا') }}" tabindex="0">
           <table class="statement-table">
             <thead>
               <tr>
-                <th scope="col">{{ __('تاريخ التوريد') }}</th>
+                <th scope="col">{{ __('التاريخ') }}</th>
                 <th scope="col">{{ __('المبلغ') }}</th>
-                <th scope="col">{{ __('المنطقة') }}</th>
-                <th scope="col">{{ __('استلمه') }}</th>
+                <th scope="col">{{ __('العملة') }}</th>
+                <th scope="col">{{ __('حساب 1201') }}</th>
+                <th scope="col">{{ __('حساب الصندوق أو البنك') }}</th>
+                <th scope="col">{{ __('رقم المرجع') }}</th>
+                <th scope="col">{{ __('المستلم') }}</th>
+                <th scope="col">{{ __('مرجع القيد') }}</th>
                 <th scope="col">{{ __('ملاحظات') }}</th>
               </tr>
             </thead>
@@ -171,18 +206,45 @@
               @forelse($companyDeposits as $deposit)
                 <tr>
                   <td>{{ $deposit->deposit_date }}</td>
-                  <td class="amount">{{ number_format((float) $deposit->amount, 2) }} {{ __('جنيه مصري (EGP)') }}</td>
-                  <td>{{ $deposit->region }}</td>
-                  <td>{{ data_get($deposit, 'receiver_name') ?: data_get($deposit, 'received_by') ?: '—' }}</td>
+                  <td class="amount">{{ $deposit->amount }}</td>
+                  <td>{{ $deposit->currency_code ?: __('غير محدد') }}</td>
+                  <td>{{ $deposit->source_account_number ? $deposit->source_account_number.' — '.$deposit->source_account_name : __('سجل قديم غير منسوب') }}</td>
+                  <td>{{ $deposit->destination_account_number ? $deposit->destination_account_number.' — '.$deposit->destination_account_name : '—' }}</td>
+                  <td>{{ $deposit->reference_number ?: '—' }}</td>
+                  <td>{{ $deposit->received_by_name ?: '—' }}</td>
+                  <td>{{ $deposit->journal_reference ?: '—' }}</td>
                   <td>{{ $deposit->notes ?: '—' }}</td>
                 </tr>
               @empty
-                <tr><td class="empty-state" colspan="5">{{ __('لم يتم تسجيل توريدات لهذه الشركة بعد.') }}</td></tr>
+                <tr><td class="empty-state" colspan="9">{{ __('لم يتم تسجيل تحصيلات لهذه الشركة بعد.') }}</td></tr>
               @endforelse
             </tbody>
           </table>
         </div>
       </section>
+      @endif
+
+      @if($transferFeatureAvailable)
+        <script>
+          const collectionAmount = document.getElementById('company-collection-amount');
+          const currentCollectionBalanceCents = BigInt(@json(str_replace('.', '', (string) ($collectionBalance['remaining_balance'] ?? '0.00'))));
+          const amountToCents = value => {
+            const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(value);
+            return match ? BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0')) : 0n;
+          };
+          const formatCents = cents =>
+            `${cents / 100n}.${String(cents % 100n).padStart(2, '0')} EGP`;
+          if (collectionAmount) {
+            collectionAmount.addEventListener('input', () => {
+              const proposedCents = amountToCents(collectionAmount.value);
+              const boundedCents = proposedCents > currentCollectionBalanceCents
+                ? currentCollectionBalanceCents
+                : proposedCents;
+              document.getElementById('collection-proposed-balance').textContent =
+                formatCents(currentCollectionBalanceCents - boundedCents);
+            });
+          }
+        </script>
       @endif
 
     @if($currencySummaries && count($currencySummaries))
@@ -192,15 +254,7 @@
             $currencyCode = data_get($summary, 'currency_code', '');
             $currencySymbol = data_get($summary, 'currency_symbol') ?: $currencyCode;
           @endphp
-          <article class="currency-card">
-            <h3>{{ $currencyCode }}</h3>
-            <div class="currency-metrics">
-              <div class="currency-metric"><span class="metric-label">{{ __('الحجوزات') }}</span><strong class="metric-value">{{ number_format((int) data_get($summary, 'bookings', 0)) }}</strong></div>
-              <div class="currency-metric"><span class="metric-label">{{ __('الإجمالي') }}</span><strong class="metric-value">{{ number_format((float) data_get($summary, 'amount_total', 0), 2) }} {{ $currencySymbol }}</strong></div>
-              <div class="currency-metric"><span class="metric-label">{{ __('المدفوع') }}</span><strong class="metric-value">{{ number_format((float) data_get($summary, 'amount_paid', 0), 2) }} {{ $currencySymbol }}</strong></div>
-              <div class="currency-metric"><span class="metric-label">{{ __('المتبقي') }}</span><strong class="metric-value">{{ number_format((float) data_get($summary, 'amount_remaining', 0), 2) }} {{ $currencySymbol }}</strong></div>
-            </div>
-          </article>
+        
         @endforeach
       </section>
     @elseif($unassignedCurrencyBookings === 0)
