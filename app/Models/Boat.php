@@ -19,6 +19,7 @@ class Boat extends Model
         'ownership_type',
         'supplier_id',
         'supplier_price',
+        'supplier_cost_basis',
         'name',
         'code',
         'capacity',

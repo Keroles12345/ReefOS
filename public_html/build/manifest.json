@@ -4,7 +4,7 @@
     "name": "auto"
   },
   "resources/css/app.css": {
-    "file": "assets/app-B7c9ThxM.css",
+    "file": "assets/app-BegpP3UJ.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -28,7 +28,7 @@
     "isEntry": true
   },
   "resources/js/daily-ops.js": {
-    "file": "assets/daily-ops-BKOukW2q.js",
+    "file": "assets/daily-ops-oEx7yYfd.js",
     "name": "daily-ops",
     "src": "resources/js/daily-ops.js",
     "isEntry": true

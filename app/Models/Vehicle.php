@@ -24,6 +24,7 @@ class Vehicle extends Model
         'ownership_type',
         'supplier_id',
         'supplier_price',
+        'supplier_cost_basis',
         'revenue_account_id',
         'created_at',
         'codes',

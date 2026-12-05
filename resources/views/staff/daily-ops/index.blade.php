@@ -112,7 +112,13 @@
                     </select>
                 </label>
                 <label class="boat-external-field grid gap-1 text-xs font-medium text-slate-600">{{ __('تكلفة المورد') }}
-                    <input type="number" name="supplier_price" value="{{ old('supplier_price') }}" min="0" step="0.01" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <input type="number" name="supplier_price" value="{{ old('supplier_price') }}" min="0.01" step="0.01" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                </label>
+                <label class="boat-external-field grid gap-1 text-xs font-medium text-slate-600">{{ __('طريقة احتساب تكلفة المورد') }}
+                    <select name="supplier_cost_basis" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                        <option value="fixed" @selected(old('supplier_cost_basis', 'fixed') === 'fixed')>{{ __('إيجار المركب بالكامل') }}</option>
+                        <option value="per_participant" @selected(old('supplier_cost_basis') === 'per_participant')>{{ __('لكل مشارك') }}</option>
+                    </select>
                 </label>
                 <label class="grid gap-1 text-xs font-medium text-slate-600">{{ __('السعة') }}
                     <input type="number" name="capacity" value="{{ old('capacity') }}" min="1" required class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
@@ -185,7 +191,13 @@
                     </select>
                 </label>
                 <label class="vehicle-external-field grid gap-1 text-xs font-medium text-slate-600">{{ __('تكلفة المورد') }}
-                    <input type="number" name="supplier_price" value="{{ old('supplier_price') }}" min="0" step="0.01" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    <input type="number" name="supplier_price" value="{{ old('supplier_price') }}" min="0.01" step="0.01" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                </label>
+                <label class="vehicle-external-field grid gap-1 text-xs font-medium text-slate-600">{{ __('طريقة احتساب تكلفة المورد') }}
+                    <select name="supplier_cost_basis" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                        <option value="fixed" @selected(old('supplier_cost_basis', 'fixed') === 'fixed')>{{ __('تكلفة ثابتة للمركبة') }}</option>
+                        <option value="per_participant" @selected(old('supplier_cost_basis') === 'per_participant')>{{ __('لكل مشارك') }}</option>
+                    </select>
                 </label>
                 <label class="grid gap-1 text-xs font-medium text-slate-600">{{ __('المنطقة') }}
                     <select name="region_id" required class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
@@ -254,7 +266,7 @@
                     @forelse ($operations as $operation)
                         @include('staff.daily-ops.partials.card', ['operation' => $operation])
                     @empty
-                        <p class="empty-hint rounded-lg border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">{{ __('لا توجد عمليات مكتملة في هذا التاريخ.') }}</p>
+                        <p class="empty-hint rounded-lg border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">{{ __('لا توجد عمليات متاحة للتوزيع في هذا التاريخ.') }}</p>
                     @endforelse
                 </div>
             </section>
@@ -262,12 +274,12 @@
             {{-- ================= Resources ================= --}}
             <div class="min-w-0 space-y-5">
                 @if($assignmentType !== 'vehicle')
-                <section class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <section class="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
                         {{ __('المراكب') }}
                         <span class="rounded-full bg-white px-2 py-0.5 text-xs font-medium tabular-nums text-slate-500 ring-1 ring-slate-200">{{ count($boats) }}</span>
                     </h2>
-                    <div class="flex items-start gap-4 overflow-x-auto pb-2">
+                    <div class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                         @forelse ($boats as $resource)
                             @include('staff.daily-ops.partials.resource-column', ['type' => 'boat', 'resource' => $resource])
                         @empty
@@ -278,12 +290,12 @@
                 @endif
 
                 @if($assignmentType !== 'boat')
-                <section class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <section class="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
                         {{ __('السيارات والأتوبيسات') }}
                         <span class="rounded-full bg-white px-2 py-0.5 text-xs font-medium tabular-nums text-slate-500 ring-1 ring-slate-200">{{ count($vehicles) }}</span>
                     </h2>
-                    <div class="flex items-start gap-4 overflow-x-auto pb-2">
+                    <div class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                         @forelse ($vehicles as $resource)
                             @include('staff.daily-ops.partials.resource-column', ['type' => 'vehicle', 'resource' => $resource])
                         @empty

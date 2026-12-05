@@ -39,6 +39,7 @@
                 data-capacity="{{ $boat->capacity }}" data-ownership="{{ $boat->ownership_type }}"
                 data-type="{{ $boat->type }}" data-registration="{{ $boat->registration_number }}"
                 data-supplier="{{ $boat->supplier_id }}" data-supplier-price="{{ $boat->supplier_price }}"
+                data-cost-basis="{{ $boat->supplier_cost_basis ?? 'fixed' }}"
                 data-region="{{ $boat->region_id }}"
                 data-active="{{ $boat->is_active ? '1' : '0' }}">تعديل</button>
               @endsystemPermission
@@ -82,7 +83,13 @@
               @foreach($suppliers as $supplier)<option value="{{ $supplier->id }}" @selected(old('_form_type') === 'create' && old('supplier_id') == $supplier->id)>{{ $supplier->name }}</option>@endforeach
             </select>
           </div>
-          <div class="field boat-create-supplier-field"><label for="boat-supplier-price">تكلفة المورد *</label><input id="boat-supplier-price" type="number" name="supplier_price" value="{{ old('_form_type') === 'create' ? old('supplier_price') : '' }}" min="0" step="0.01"></div>
+          <div class="field boat-create-supplier-field"><label for="boat-supplier-price">تكلفة المورد *</label><input id="boat-supplier-price" type="number" name="supplier_price" value="{{ old('_form_type') === 'create' ? old('supplier_price') : '' }}" min="0.01" step="0.01"></div>
+          <div class="field boat-create-supplier-field"><label for="boat-supplier-cost-basis">طريقة احتساب تكلفة المورد *</label>
+            <select id="boat-supplier-cost-basis" name="supplier_cost_basis">
+              <option value="fixed" @selected(old('_form_type') === 'create' && old('supplier_cost_basis', 'fixed') === 'fixed')>تكلفة ثابتة للمركب</option>
+              <option value="per_participant" @selected(old('_form_type') === 'create' && old('supplier_cost_basis') === 'per_participant')>لكل مشارك</option>
+            </select>
+          </div>
         </div>
       </div>
       <div class="modal-foot">
@@ -116,7 +123,13 @@
               @foreach($suppliers as $supplier)<option value="{{ $supplier->id }}">{{ $supplier->name }}</option>@endforeach
             </select>
           </div>
-          <div class="field boat-edit-supplier-field"><label for="edit-boat-supplier-price">تكلفة المورد *</label><input id="edit-boat-supplier-price" type="number" name="supplier_price" min="0" step="0.01"></div>
+          <div class="field boat-edit-supplier-field"><label for="edit-boat-supplier-price">تكلفة المورد *</label><input id="edit-boat-supplier-price" type="number" name="supplier_price" min="0.01" step="0.01"></div>
+          <div class="field boat-edit-supplier-field"><label for="edit-boat-supplier-cost-basis">طريقة احتساب تكلفة المورد *</label>
+            <select id="edit-boat-supplier-cost-basis" name="supplier_cost_basis">
+              <option value="fixed">تكلفة ثابتة للمركب</option>
+              <option value="per_participant">لكل مشارك</option>
+            </select>
+          </div>
           <div class="field"><label for="edit-boat-active">الحالة *</label><select id="edit-boat-active" name="is_active" required><option value="1">نشط</option><option value="0">غير نشط / مؤرشف</option></select></div>
         </div>
       </div>
@@ -142,6 +155,7 @@ function updateBoatSupplierFields(prefix) {
   document.querySelectorAll('.boat-' + prefix + 'supplier-field').forEach(field => field.hidden = !external);
   document.getElementById(idPrefix + 'supplier').required = external;
   document.getElementById(idPrefix + 'supplier-price').required = external;
+  document.getElementById(idPrefix + 'supplier-cost-basis').required = external;
 }
 
 document.getElementById('boat-ownership').addEventListener('change', () => updateBoatSupplierFields('create-'));
@@ -160,6 +174,7 @@ document.querySelectorAll('[data-edit-boat]').forEach(button => button.addEventL
   document.getElementById('edit-boat-registration').value = data.registration || '';
   document.getElementById('edit-boat-supplier').value = data.supplier || '';
   document.getElementById('edit-boat-supplier-price').value = data.supplierPrice || '';
+  document.getElementById('edit-boat-supplier-cost-basis').value = data.costBasis || 'fixed';
   document.getElementById('edit-boat-active').value = data.active;
   updateBoatSupplierFields('edit-');
   openBoatModal('edit-boat-modal');
@@ -173,7 +188,7 @@ openBoatModal('create-boat-modal');
   const editButton = document.querySelector('[data-edit-boat][data-id="{{ old('_resource_id') }}"]');
   if (editButton) {
     editButton.click();
-    @foreach(['name', 'code', 'capacity', 'region_id', 'ownership_type', 'type', 'registration_number', 'supplier_id', 'supplier_price', 'is_active'] as $field)
+    @foreach(['name', 'code', 'capacity', 'region_id', 'ownership_type', 'type', 'registration_number', 'supplier_id', 'supplier_price', 'supplier_cost_basis', 'is_active'] as $field)
     if (document.querySelector('#edit-boat-form [name="{{ $field }}"]')) document.querySelector('#edit-boat-form [name="{{ $field }}"]').value = @json(old($field));
     @endforeach
     updateBoatSupplierFields('edit-');

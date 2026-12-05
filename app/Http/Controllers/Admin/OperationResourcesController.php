@@ -891,6 +891,7 @@ class OperationResourcesController extends Controller
         if ($data['ownership_type'] === 'internal') {
             $data['supplier_id'] = null;
             $data['supplier_price'] = null;
+            $data['supplier_cost_basis'] = 'fixed';
         }
 
         DB::transaction(function () use ($data, $revenueAccounts): void {
@@ -909,6 +910,7 @@ class OperationResourcesController extends Controller
         if ($data['ownership_type'] === 'internal') {
             $data['supplier_id'] = null;
             $data['supplier_price'] = null;
+            $data['supplier_cost_basis'] = 'fixed';
         }
 
         DB::transaction(function () use ($data, $boat, $revenueAccounts): void {
@@ -983,7 +985,8 @@ class OperationResourcesController extends Controller
             'code' => ['required', 'string', 'max:50', Rule::unique('boats', 'code')->ignore($boat?->id)->where('tenant_id', \App\Support\TenantContext::id())],
             'ownership_type' => ['required', Rule::in(['internal', 'external'])],
             'supplier_id' => ['nullable', 'required_if:ownership_type,external', 'integer', Rule::exists('suppliers', 'id')->where('status', true)->where('tenant_id', \App\Support\TenantContext::id())],
-            'supplier_price' => ['nullable', 'required_if:ownership_type,external', 'numeric', 'min:0'],
+            'supplier_price' => ['nullable', 'required_if:ownership_type,external', 'numeric', 'min:0.01'],
+            'supplier_cost_basis' => ['nullable', 'required_if:ownership_type,external', Rule::in(['fixed', 'per_participant'])],
             'capacity' => ['required', 'integer', 'min:1'],
             'region_id' => ['required', 'integer', Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', \App\Support\TenantContext::id())],
             'type' => ['nullable', 'string', 'max:50'],
@@ -1001,7 +1004,8 @@ class OperationResourcesController extends Controller
             'region_id' => ['required', 'integer', Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', \App\Support\TenantContext::id())],
             'ownership_type' => ['required', Rule::in(['internal', 'external'])],
             'supplier_id' => ['nullable', 'required_if:ownership_type,external', 'integer', Rule::exists('suppliers', 'id')->where('status', true)->where('tenant_id', \App\Support\TenantContext::id())],
-            'supplier_price' => ['nullable', 'required_if:ownership_type,external', 'numeric', 'min:0'],
+            'supplier_price' => ['nullable', 'required_if:ownership_type,external', 'numeric', 'min:0.01'],
+            'supplier_cost_basis' => ['nullable', 'required_if:ownership_type,external', Rule::in(['fixed', 'per_participant'])],
             'capacity' => ['nullable', 'integer', 'min:1'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
             'codes' => ['nullable', 'string', 'max:50'],

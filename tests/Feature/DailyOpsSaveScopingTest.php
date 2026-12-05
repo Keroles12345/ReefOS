@@ -11,6 +11,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class DailyOpsSaveScopingTest extends TestCase
@@ -69,14 +70,26 @@ class DailyOpsSaveScopingTest extends TestCase
             $table->unsignedBigInteger('trip_hotel_id')->nullable();
             $table->string('custom_hotel_name')->nullable();
             $table->date('trip_date');
+            $table->string('trip_time')->nullable();
+            $table->string('time_pickup')->nullable();
+            $table->boolean('without_transfer')->default(false);
             $table->string('status');
+            $table->unsignedBigInteger('accounting_entry_id')->nullable();
             $table->timestamps();
         });
         Schema::create('boats', function (Blueprint $table): void {
             $table->id();
             $table->string('name');
+            $table->string('code')->nullable();
             $table->unsignedBigInteger('region_id');
+            $table->string('ownership_type')->nullable();
+            $table->unsignedBigInteger('supplier_id')->nullable();
+            $table->decimal('supplier_price', 10, 2)->nullable();
+            $table->string('supplier_cost_basis')->default('fixed');
+            $table->unsignedInteger('capacity')->default(1);
             $table->boolean('is_active')->default(true);
+            $table->unsignedBigInteger('revenue_account_id')->nullable();
+            $table->unsignedBigInteger('tenant_id')->nullable();
             $table->timestamps();
         });
         Schema::create('vehicles', function (Blueprint $table): void {
@@ -88,6 +101,7 @@ class DailyOpsSaveScopingTest extends TestCase
             $table->string('ownership_type')->nullable();
             $table->unsignedBigInteger('supplier_id')->nullable();
             $table->decimal('supplier_price', 10, 2)->nullable();
+            $table->string('supplier_cost_basis')->default('fixed');
             $table->string('status')->default('active');
             $table->unsignedInteger('capacity')->default(20);
             $table->unsignedBigInteger('revenue_account_id')->nullable();
@@ -100,6 +114,22 @@ class DailyOpsSaveScopingTest extends TestCase
         Schema::create('vehicle_types', function (Blueprint $table): void {
             $table->id();
             $table->string('name');
+        });
+        Schema::create('suppliers', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id')->nullable();
+            $table->string('name');
+            $table->boolean('status')->default(true);
+        });
+        Schema::create('companies', function (Blueprint $table): void {
+            $table->id();
+            $table->string('name');
+            $table->boolean('status')->default(true);
+        });
+        Schema::create('drives', function (Blueprint $table): void {
+            $table->id();
+            $table->string('name');
+            $table->string('status')->nullable();
         });
         Schema::create('driver_boats', function (Blueprint $table): void {
             $table->id();
@@ -135,6 +165,9 @@ class DailyOpsSaveScopingTest extends TestCase
             'vehicle_types',
             'vehicles',
             'boats',
+            'drives',
+            'companies',
+            'suppliers',
             'operations',
             'trips_hotels',
             'hotels',
@@ -300,6 +333,313 @@ class DailyOpsSaveScopingTest extends TestCase
         ]);
     }
 
+    public function test_vehicle_planner_hides_without_transfer_operations_and_both_planners_hide_posted_operations(): void
+    {
+        [, $regionId] = $this->createAssignedStaffRegion();
+        $hotelId = DB::table('hotels')->insertGetId([
+            'name' => 'Regional hotel',
+            'region_id' => $regionId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $tripId = DB::table('trips')->insertGetId([
+            'name' => 'Regional trip',
+            'region_id' => $regionId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $tripHotelId = DB::table('trips_hotels')->insertGetId([
+            'trip_id' => $tripId,
+            'hotel_id' => $hotelId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $date = '2026-03-10';
+        $postedOperationId = DB::table('operations')->insertGetId([
+            'id_trip' => $tripId,
+            'trip_hotel_id' => $tripHotelId,
+            'trip_date' => $date,
+            'status' => 'complete',
+            'accounting_entry_id' => 75,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $editableOperationId = DB::table('operations')->insertGetId([
+            'id_trip' => $tripId,
+            'trip_hotel_id' => $tripHotelId,
+            'trip_date' => $date,
+            'status' => 'complete',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $withoutTransferOperationId = DB::table('operations')->insertGetId([
+            'id_trip' => $tripId,
+            'trip_hotel_id' => $tripHotelId,
+            'trip_date' => $date,
+            'without_transfer' => true,
+            'status' => 'complete',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('boats')->insert([
+            'name' => 'Regional boat',
+            'region_id' => $regionId,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $vehicleId = DB::table('vehicles')->insertGetId([
+            'name' => 'Regional vehicle',
+            'region_id' => $regionId,
+            'status' => 'active',
+        ]);
+        DB::table('operation_assignments')->insert([
+            'operation_id' => $withoutTransferOperationId,
+            'type' => 'vehicle',
+            'resource_id' => $vehicleId,
+            'assign_date' => $date,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        foreach (['boat', 'vehicle'] as $type) {
+            $response = app(DailyOpsController::class)->index(
+                Request::create('/daily-ops/'.$type.'s', 'GET', ['date' => $date]),
+                $type,
+            );
+            $operationIds = $response->getData()['operations']->keys()->map(
+                static fn ($id): int => (int) $id,
+            );
+
+            self::assertContains($editableOperationId, $operationIds->all());
+            self::assertNotContains($postedOperationId, $operationIds->all());
+            if ($type === 'vehicle') {
+                self::assertNotContains($withoutTransferOperationId, $operationIds->all());
+            } else {
+                self::assertContains($withoutTransferOperationId, $operationIds->all());
+            }
+        }
+
+        $combinedResponse = app(DailyOpsController::class)->index(
+            Request::create('/daily-ops', 'GET', ['date' => $date]),
+        );
+        self::assertArrayNotHasKey(
+            'vehicle:'.$vehicleId,
+            $combinedResponse->getData()['assignments']->all(),
+        );
+
+        $saveResponse = app(DailyOpsController::class)->save(Request::create('/daily-ops/vehicles/save', 'POST', [
+            'date' => $date,
+            'assignments' => [[
+                'operation_id' => $withoutTransferOperationId,
+                'type' => 'vehicle',
+                'resource_id' => $vehicleId,
+                'driver_id' => null,
+            ]],
+        ]), 'vehicle');
+
+        self::assertSame(422, $saveResponse->getStatusCode());
+        self::assertSame(1, DB::table('operation_assignments')
+            ->where('operation_id', $withoutTransferOperationId)
+            ->where('type', 'vehicle')
+            ->where('resource_id', $vehicleId)
+            ->count());
+    }
+
+    public function test_typed_save_preserves_posted_operations_and_saves_editable_assignments(): void
+    {
+        [, $regionId] = $this->createAssignedStaffRegion();
+        $hotelId = DB::table('hotels')->insertGetId([
+            'name' => 'Regional hotel',
+            'region_id' => $regionId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $tripId = DB::table('trips')->insertGetId([
+            'name' => 'Regional trip',
+            'region_id' => $regionId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $tripHotelId = DB::table('trips_hotels')->insertGetId([
+            'trip_id' => $tripId,
+            'hotel_id' => $hotelId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $date = '2026-03-10';
+        $postedOperationId = DB::table('operations')->insertGetId([
+            'id_trip' => $tripId,
+            'trip_hotel_id' => $tripHotelId,
+            'trip_date' => $date,
+            'status' => 'complete',
+            'accounting_entry_id' => 75,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $editableOperationId = DB::table('operations')->insertGetId([
+            'id_trip' => $tripId,
+            'trip_hotel_id' => $tripHotelId,
+            'trip_date' => $date,
+            'status' => 'complete',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $boatIds = [];
+        foreach (['Posted boat', 'Replacement boat', 'Editable boat'] as $name) {
+            $boatIds[] = DB::table('boats')->insertGetId([
+                'name' => $name,
+                'region_id' => $regionId,
+                'is_active' => $name !== 'Posted boat',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+        $vehicleIds = [];
+        foreach (['Existing vehicle', 'Replacement vehicle'] as $name) {
+            $vehicleIds[] = DB::table('vehicles')->insertGetId([
+                'name' => $name,
+                'region_id' => $regionId,
+                'status' => 'active',
+            ]);
+        }
+        [$postedBoatId, $replacementBoatId, $editableBoatId] = $boatIds;
+        [$vehicleId, $replacementVehicleId] = $vehicleIds;
+
+        foreach ([
+            [$postedOperationId, 'boat', $postedBoatId],
+            [$postedOperationId, 'vehicle', $vehicleId],
+            [$editableOperationId, 'boat', $editableBoatId],
+            [$editableOperationId, 'vehicle', $vehicleId],
+        ] as [$operationId, $type, $resourceId]) {
+            DB::table('operation_assignments')->insert([
+                'operation_id' => $operationId,
+                'type' => $type,
+                'resource_id' => $resourceId,
+                'assign_date' => $date,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $response = app(DailyOpsController::class)->save(
+            Request::create('/daily-ops/boats/save', 'POST', [
+                'date' => $date,
+                'trip_id' => $tripId,
+                'assignments' => [
+                    [
+                        'operation_id' => $editableOperationId,
+                        'type' => 'boat',
+                        'resource_id' => $replacementBoatId,
+                        'driver_id' => null,
+                    ],
+                ],
+            ]),
+            'boat',
+        );
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(1, DB::table('operation_assignments')
+            ->where('operation_id', $postedOperationId)
+            ->where('type', 'boat')
+            ->count());
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $postedOperationId,
+            'type' => 'boat',
+            'resource_id' => $postedBoatId,
+        ]);
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $editableOperationId,
+            'type' => 'boat',
+            'resource_id' => $replacementBoatId,
+        ]);
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $postedOperationId,
+            'type' => 'vehicle',
+            'resource_id' => $vehicleId,
+        ]);
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $editableOperationId,
+            'type' => 'vehicle',
+            'resource_id' => $vehicleId,
+        ]);
+
+        $vehicleResponse = app(DailyOpsController::class)->save(
+            Request::create('/daily-ops/vehicles/save', 'POST', [
+                'date' => $date,
+                'trip_id' => $tripId,
+                'assignments' => [
+                    [
+                        'operation_id' => $editableOperationId,
+                        'type' => 'vehicle',
+                        'resource_id' => $replacementVehicleId,
+                        'driver_id' => null,
+                    ],
+                ],
+            ]),
+            'vehicle',
+        );
+
+        self::assertSame(200, $vehicleResponse->getStatusCode());
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $postedOperationId,
+            'type' => 'vehicle',
+            'resource_id' => $vehicleId,
+        ]);
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $editableOperationId,
+            'type' => 'vehicle',
+            'resource_id' => $replacementVehicleId,
+        ]);
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $postedOperationId,
+            'type' => 'vehicle',
+            'resource_id' => $vehicleId,
+        ]);
+
+        try {
+            app(DailyOpsController::class)->save(
+                Request::create('/daily-ops/boats/save', 'POST', [
+                    'date' => $date,
+                    'trip_id' => $tripId,
+                    'assignments' => [
+                        [
+                            'operation_id' => $postedOperationId,
+                            'type' => 'boat',
+                            'resource_id' => $replacementBoatId,
+                            'driver_id' => null,
+                        ],
+                        [
+                            'operation_id' => $editableOperationId,
+                            'type' => 'boat',
+                            'resource_id' => $replacementBoatId,
+                            'driver_id' => null,
+                        ],
+                    ],
+                ]),
+                'boat',
+            );
+            self::fail('Posted operation assignments must remain unchanged.');
+        } catch (ValidationException $exception) {
+            self::assertSame(
+                'لا يمكن تغيير توزيع عملية سبق ترحيلها محاسبيًا. أعد تحميل الخطة.',
+                $exception->errors()['assignments'][0],
+            );
+        }
+
+        self::assertDatabaseHas('operation_assignments', [
+            'operation_id' => $postedOperationId,
+            'type' => 'boat',
+            'resource_id' => $postedBoatId,
+        ]);
+    }
+
     public function test_vehicle_save_rejects_operation_without_hotel(): void
     {
         [, $regionId] = $this->createAssignedStaffRegion();
@@ -390,6 +730,120 @@ class DailyOpsSaveScopingTest extends TestCase
             'capacity' => 24,
             'status' => 'active',
         ]);
+    }
+
+    public function test_staff_vehicle_creation_requires_positive_external_cost_and_persists_cost_basis(): void
+    {
+        [, $regionId] = $this->createAssignedStaffRegion();
+        $vehicleTypeId = DB::table('vehicle_types')->insertGetId(['name' => 'Minibus']);
+        $supplierId = DB::table('suppliers')->insertGetId([
+            'tenant_id' => null,
+            'name' => 'External supplier',
+            'status' => true,
+        ]);
+        $revenueAccounts = \Mockery::mock(OperationRevenueAccountService::class);
+        $revenueAccounts->shouldReceive('ensure')->once();
+        $controller = app(DailyOpsController::class);
+
+        try {
+            $controller->storeVehicle(Request::create('/daily-ops/vehicles', 'POST', [
+                'name' => 'Zero-cost minibus',
+                'code' => 'ZERO-COST-MINIBUS',
+                'vehicle_type_id' => $vehicleTypeId,
+                'ownership_type' => 'external',
+                'supplier_id' => $supplierId,
+                'supplier_price' => 0,
+                'supplier_cost_basis' => 'fixed',
+                'region_id' => $regionId,
+            ]), $revenueAccounts);
+            self::fail('An external vehicle supplier cost must be greater than zero.');
+        } catch (ValidationException $exception) {
+            self::assertArrayHasKey('supplier_price', $exception->errors());
+        }
+
+        $response = $controller->storeVehicle(Request::create('/daily-ops/vehicles', 'POST', [
+            'name' => 'Per-person minibus',
+            'code' => 'PER-PERSON-MINIBUS',
+            'vehicle_type_id' => $vehicleTypeId,
+            'ownership_type' => 'external',
+            'supplier_id' => $supplierId,
+            'supplier_price' => 3.5,
+            'supplier_cost_basis' => 'per_participant',
+            'region_id' => $regionId,
+        ]), $revenueAccounts);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertDatabaseHas('vehicles', [
+            'code' => 'PER-PERSON-MINIBUS',
+            'supplier_price' => 3.5,
+            'supplier_cost_basis' => 'per_participant',
+        ]);
+        self::assertDatabaseMissing('vehicles', ['code' => 'ZERO-COST-MINIBUS']);
+
+        try {
+            $controller->storeVehicle(Request::create('/daily-ops/vehicles', 'POST', [
+                'name' => 'Sub-cent minibus',
+                'code' => 'SUB-CENT-MINIBUS',
+                'vehicle_type_id' => $vehicleTypeId,
+                'ownership_type' => 'external',
+                'supplier_id' => $supplierId,
+                'supplier_price' => 0.001,
+                'supplier_cost_basis' => 'fixed',
+                'region_id' => $regionId,
+            ]), $revenueAccounts);
+            self::fail('An external vehicle supplier cost must be at least one currency cent.');
+        } catch (ValidationException $exception) {
+            self::assertArrayHasKey('supplier_price', $exception->errors());
+        }
+        self::assertDatabaseMissing('vehicles', ['code' => 'SUB-CENT-MINIBUS']);
+    }
+
+    public function test_staff_boat_creation_requires_positive_external_cost_and_persists_cost_basis(): void
+    {
+        [, $regionId] = $this->createAssignedStaffRegion();
+        $supplierId = DB::table('suppliers')->insertGetId([
+            'tenant_id' => null,
+            'name' => 'External boat supplier',
+            'status' => true,
+        ]);
+        $revenueAccounts = \Mockery::mock(OperationRevenueAccountService::class);
+        $revenueAccounts->shouldReceive('ensure')->once();
+        $controller = app(DailyOpsController::class);
+
+        try {
+            $controller->storeBoat(Request::create('/daily-ops/boats', 'POST', [
+                'name' => 'Zero-cost boat',
+                'code' => 'ZERO-COST-BOAT',
+                'ownership_type' => 'external',
+                'supplier_id' => $supplierId,
+                'supplier_price' => 0,
+                'supplier_cost_basis' => 'fixed',
+                'capacity' => 10,
+                'region_id' => $regionId,
+            ]), $revenueAccounts);
+            self::fail('An external boat supplier cost must be greater than zero.');
+        } catch (ValidationException $exception) {
+            self::assertArrayHasKey('supplier_price', $exception->errors());
+        }
+
+        $response = $controller->storeBoat(Request::create('/daily-ops/boats', 'POST', [
+            'name' => 'Per-person boat',
+            'code' => 'PER-PERSON-BOAT',
+            'ownership_type' => 'external',
+            'supplier_id' => $supplierId,
+            'supplier_price' => 3.5,
+            'supplier_cost_basis' => 'per_participant',
+            'capacity' => 10,
+            'region_id' => $regionId,
+        ]), $revenueAccounts);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertDatabaseHas('boats', [
+            'code' => 'PER-PERSON-BOAT',
+            'supplier_price' => 3.5,
+            'supplier_cost_basis' => 'per_participant',
+        ]);
+        self::assertDatabaseMissing('boats', ['code' => 'ZERO-COST-BOAT']);
     }
 
     private function createAssignedStaffRegion(): array
