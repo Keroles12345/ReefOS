@@ -14,8 +14,16 @@ class SystemPermissionMiddleware
         $user = $request->user();
         abort_unless($user, 403);
 
+        if (str_ends_with((string) $request->route()?->getName(), '.logout')) {
+            return $next($request);
+        }
+
+        $uri = $request->route()?->uri() ?? '';
+        $module = SystemPermissions::moduleForRoute($uri, $request->route()?->parameters() ?? []);
+
         if ($user->is_super_admin
-            || ($user->role !== 'admin' && ! $user->system_permissions_managed)) {
+            || ($user->role !== 'admin' && ! $user->system_permissions_managed
+                && ! SystemPermissions::requiresExplicitPermission($module))) {
             if ($request->route()?->getName() === 'operatoins.dashboard'
                 && ! $user->hasPermissionTo('operations.delete', 'web')) {
                 abort(403);
@@ -24,11 +32,6 @@ class SystemPermissionMiddleware
             return $next($request);
         }
 
-        if (str_ends_with((string) $request->route()?->getName(), '.logout')) {
-            return $next($request);
-        }
-
-        $module = SystemPermissions::moduleForRoute($request->route()?->uri() ?? '');
         abort_unless($module, 403, 'لا توجد صلاحية معرفة لهذا الجزء من النظام.');
 
         if ($module === 'accounting_dashboard' && $user->role === 'admin') {

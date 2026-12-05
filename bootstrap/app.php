@@ -23,6 +23,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
         $middleware->appendToGroup(
             'web',
+            \App\Http\Middleware\TenantWriteLockMiddleware::class
+        );
+
+        $middleware->appendToGroup(
+            'web',
             \App\Http\Middleware\SetDashboardLocale::class
         );
 

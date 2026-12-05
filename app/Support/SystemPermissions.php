@@ -8,6 +8,7 @@ final class SystemPermissions
 {
     public const STAFF_MANAGED_MODULES = [
         'staff_dashboard',
+        'staff_bookings',
         'operations',
         'daily_operations',
         'operation_assignments',
@@ -19,11 +20,31 @@ final class SystemPermissions
         'create' => 'إضافة',
         'update' => 'تعديل',
         'delete' => 'حذف',
+        'export' => 'تصدير',
+        'reverse' => 'عكس',
+    ];
+
+    public const ACCOUNTANT_SUPPLIER_MODULES = [
+        'supplier_balances',
+        'supplier_statements',
+        'supplier_reports',
+        'supplier_transactions',
+        'supplier_purchases',
+        'supplier_purchase_statements',
+        'supplier_payments',
+        'supplier_adjustments',
+        'supplier_reversals',
+    ];
+
+    public const ACCOUNTANT_MANAGED_MODULES = [
+        ...self::ACCOUNTANT_SUPPLIER_MODULES,
+        'inventory',
     ];
 
     public const MODULES = [
         'admin_dashboard' => ['label' => 'لوحة الإدارة', 'actions' => ['view']],
         'staff_dashboard' => ['label' => 'لوحة الموظفين', 'actions' => ['view']],
+        'staff_bookings' => ['label' => 'حجوزات المناطق', 'actions' => ['view', 'update']],
         'accounting_dashboard' => ['label' => 'لوحة الحسابات', 'actions' => ['view']],
         'supervisor_dashboard' => ['label' => 'لوحة المشرف', 'actions' => ['view']],
         'sales_dashboard' => ['label' => 'لوحة المبيعات', 'actions' => ['view']],
@@ -34,6 +55,7 @@ final class SystemPermissions
         'tickets' => ['label' => 'التذاكر', 'actions' => ['view', 'create', 'update', 'delete']],
         'accounts' => ['label' => 'دليل الحسابات', 'actions' => ['view', 'create', 'update', 'delete']],
         'journal' => ['label' => 'القيود اليومية', 'actions' => ['view', 'create', 'update', 'delete']],
+        'inventory' => ['label' => 'المخزون', 'actions' => ['view', 'create', 'update']],
         'reports' => ['label' => 'التقارير المالية', 'actions' => ['view', 'create', 'update', 'delete']],
         'regions' => ['label' => 'المناطق', 'actions' => ['view', 'create', 'update', 'delete']],
         'users' => ['label' => 'المستخدمون', 'actions' => ['view', 'create', 'update', 'delete']],
@@ -48,7 +70,14 @@ final class SystemPermissions
         'suppliers' => ['label' => 'الموردون', 'actions' => ['view', 'create', 'update', 'delete']],
         'supplier_accounts' => ['label' => 'حسابات الموردين', 'actions' => ['view', 'update']],
         'supplier_transactions' => ['label' => 'حركات الموردين', 'actions' => ['view', 'create', 'update']],
+        'supplier_purchases' => ['label' => 'مشتريات الموردين', 'actions' => ['view', 'create', 'update']],
+        'supplier_purchase_statements' => ['label' => 'كشف حساب مشتريات الموردين', 'actions' => ['view']],
         'supplier_statements' => ['label' => 'كشوف حساب الموردين', 'actions' => ['view']],
+        'supplier_balances' => ['label' => 'أرصدة الموردين', 'actions' => ['view']],
+        'supplier_reports' => ['label' => 'تقارير الموردين', 'actions' => ['export']],
+        'supplier_payments' => ['label' => 'مدفوعات الموردين', 'actions' => ['create']],
+        'supplier_adjustments' => ['label' => 'تسويات الموردين', 'actions' => ['create']],
+        'supplier_reversals' => ['label' => 'عكس حركات الموردين', 'actions' => ['reverse']],
         'companies' => ['label' => 'الشركات والعملاء', 'actions' => ['view', 'create', 'update', 'delete']],
         'extras' => ['label' => 'الخدمات الإضافية', 'actions' => ['view', 'create', 'update', 'delete']],
         'company_prices' => ['label' => 'أسعار الشركات', 'actions' => ['view', 'create', 'update', 'delete']],
@@ -108,7 +137,8 @@ final class SystemPermissions
         }
 
         if ($user->is_super_admin
-            || ($user->role !== 'admin' && ! $user->system_permissions_managed)) {
+            || ($user->role !== 'admin' && ! $user->system_permissions_managed
+                && ! self::requiresExplicitPermission($module))) {
             return true;
         }
 
@@ -137,7 +167,36 @@ final class SystemPermissions
                 ->exists();
     }
 
-    public static function moduleForRoute(string $uri): ?string
+    public static function requiresExplicitPermission(?string $module): bool
+    {
+        return $module !== null && in_array(
+            $module,
+            [...self::ACCOUNTANT_MANAGED_MODULES, 'staff_bookings'],
+            true
+        );
+    }
+
+    public static function accountantSupplierPermissionNames(): array
+    {
+        return collect(self::ACCOUNTANT_SUPPLIER_MODULES)
+            ->flatMap(fn (string $module): array => array_map(
+                fn (string $action): string => self::name($module, $action),
+                self::MODULES[$module]['actions'],
+            ))
+            ->all();
+    }
+
+    public static function accountantPermissionNames(): array
+    {
+        return collect(self::ACCOUNTANT_MANAGED_MODULES)
+            ->flatMap(fn (string $module): array => array_map(
+                fn (string $action): string => self::name($module, $action),
+                self::MODULES[$module]['actions'],
+            ))
+            ->all();
+    }
+
+    public static function moduleForRoute(string $uri, array $routeParameters = []): ?string
     {
         $uri = trim($uri, '/');
 
@@ -156,6 +215,9 @@ final class SystemPermissions
         if ($uri === 'staff/operations') {
             return 'staff_dashboard';
         }
+        if (str_starts_with($uri, 'staff/bookings')) {
+            return 'staff_bookings';
+        }
         if (str_starts_with($uri, 'staff/operations/') || str_starts_with($uri, 'staff/operation/')) {
             return 'operations';
         }
@@ -173,6 +235,9 @@ final class SystemPermissions
         }
         if (in_array($uri, ['accounting', 'home', 'api/home'], true)) {
             return 'accounting_dashboard';
+        }
+        if (str_starts_with($uri, 'inventory')) {
+            return 'inventory';
         }
         if ($uri === 'admin/user-permissions' || str_starts_with($uri, 'api/me/')) {
             return 'users';
@@ -230,11 +295,36 @@ final class SystemPermissions
         }
         if (str_starts_with($uri, 'operation-resources/')) {
             $resourcePath = substr($uri, strlen('operation-resources/'));
+            if ($resourcePath === 'suppliers/purchases/statement') {
+                return 'supplier_purchase_statements';
+            }
+            if ($resourcePath === 'suppliers/purchases'
+                || str_starts_with($resourcePath, 'suppliers/purchases/')) {
+                return 'supplier_purchases';
+            }
+            if ($resourcePath === 'suppliers/booking-statements') {
+                return 'supplier_balances';
+            }
+            if ($resourcePath === 'suppliers/balances' || str_starts_with($resourcePath, 'suppliers/balances/')) {
+                return str_ends_with($resourcePath, '/export.xlsx')
+                    ? 'supplier_reports'
+                    : 'supplier_balances';
+            }
+            if (preg_match('#^suppliers/[^/]+/statement/export\.xlsx$#', $resourcePath)) {
+                return 'supplier_reports';
+            }
             if (preg_match('#^suppliers/[^/]+/statement(?:/|$)#', $resourcePath)) {
                 return 'supplier_statements';
             }
+            if (preg_match('#^suppliers/[^/]+/transactions/[^/]+/reverse$#', $resourcePath)) {
+                return 'supplier_reversals';
+            }
             if (preg_match('#^suppliers/[^/]+/transactions(?:/|$)#', $resourcePath)) {
-                return 'supplier_transactions';
+                return match ((string) ($routeParameters['type'] ?? '')) {
+                    'payment' => 'supplier_payments',
+                    'adjustment' => 'supplier_adjustments',
+                    default => 'supplier_transactions',
+                };
             }
             if (preg_match('#^suppliers/[^/]+/account$#', $resourcePath)) {
                 return 'supplier_accounts';
@@ -263,6 +353,12 @@ final class SystemPermissions
     public static function actionForRoute(string $method, ?string $routeName, string $uri = ''): string
     {
         $name = strtolower($routeName ?? '');
+        if (str_ends_with($name, '.reverse')) {
+            return 'reverse';
+        }
+        if (str_contains($name, '.export') || str_ends_with($uri, '.xlsx')) {
+            return 'export';
+        }
         if (str_ends_with($name, '.destroy') || str_contains($name, '.delete')) {
             return 'delete';
         }
@@ -271,7 +367,7 @@ final class SystemPermissions
         }
         if (str_ends_with($name, '.update') || str_ends_with($name, '.save')
             || str_ends_with($name, '.edit') || str_contains($name, '.restore')
-            || str_ends_with($name, '.reverse') || str_ends_with($name, '.link-account')) {
+            || str_ends_with($name, '.link-account')) {
             return 'update';
         }
         if ($name === 'create.operations' || $name === 'save.operations') {

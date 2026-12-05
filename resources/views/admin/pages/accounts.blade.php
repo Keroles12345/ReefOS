@@ -58,6 +58,7 @@
           @endforeach
         </select>
       </div>
+      <div class="field"><label>الحساب الأب (اختياري)</label><select id="f-parent"><option value="">— حساب رئيسي —</option></select></div>
       <div class="field">
         <label>الرصيد الافتتاحي</label>
         <input id="f-open" type="number" step="0.01" value="0">
@@ -102,8 +103,10 @@
 @section('scripts')
 <script>
 let ACCOUNTS = [];
+@php($canCreateAccounts = in_array($user->role, ['admin', 'accountant', 'account_user'], true) && \App\Support\SystemPermissions::allows($user, 'accounts', 'create'))
 @php($canEditAccounts = in_array($user->role, ['admin', 'accountant', 'account_user'], true) && \App\Support\SystemPermissions::allows($user, 'accounts', 'update'))
 @php($canDeleteAccounts = $user->role === 'admin' && \App\Support\SystemPermissions::allows($user, 'accounts', 'delete'))
+const CAN_CREATE_ACCOUNTS = @json($canCreateAccounts);
 const CAN_EDIT_ACCOUNTS = @json($canEditAccounts);
 const CAN_DELETE_ACCOUNTS = @json($canDeleteAccounts);
 
@@ -131,7 +134,7 @@ function render(list) {
       <td class="num ${a.budget > 0 ? 'budget-cell' : ''}">${a.budget > 0 ? fmt(a.budget) : '<span class="badge gray">—</span>'}</td>
       <td class="num">
         ${CAN_EDIT_ACCOUNTS ? `
-        <button class="btn btn-sm btn-dark act-btn" title="تعديل" onclick='editAcc(${JSON.stringify({id:a.id, acc_no:a.acc_no, name:a.name, type:a.type, opening_balance:a.opening_balance, budget:a.budget, is_system:a.is_system, is_cashbox:a.is_cashbox, is_active:a.is_active})})'>✏️</button>
+        <button class="btn btn-sm btn-dark act-btn" title="تعديل" onclick='editAcc(${JSON.stringify({id:a.id, acc_no:a.acc_no, name:a.name, type:a.type, parent_account_id:a.parent_account_id, opening_balance:a.opening_balance, budget:a.budget, is_system:a.is_system, is_cashbox:a.is_cashbox, is_active:a.is_active})})'>✏️</button>
         ` : ''}
         ${CAN_DELETE_ACCOUNTS && !a.is_system ? `<button class="btn btn-sm btn-red act-btn" title="حذف" onclick="delAcc(${a.id}, '${esc(a.acc_no)}')">🗑️</button>` : ''}
       </td>
@@ -154,6 +157,10 @@ function openAccModal() {
   $('#f-id').value = ''; $('#f-no').value = ''; $('#f-name').value = '';
   $('#f-type').value = ''; $('#f-open').value = '0'; $('#f-budget').value = '0';
   $('#f-is-cashbox').checked = false; $('#f-is-active').checked = true;
+  const parentId = new URLSearchParams(location.search).get('parent_id') || '';
+  populateAccountParents(parentId);
+  if (parentId) syncParentType();
+  $('#f-parent').disabled = false;
   $('#f-no').disabled = false;
   $('#f-name').disabled = false;
   $('#f-type').disabled = false;
@@ -165,17 +172,33 @@ function editAcc(a) {
   $('#acc-modal-title').textContent = 'تعديل حساب';
   $('#f-id').value = a.id; $('#f-no').value = a.acc_no;
   $('#f-name').value = a.name; $('#f-type').value = a.type || '';
+  populateAccountParents(a.parent_account_id || '', a.id);
   $('#f-open').value = a.opening_balance; $('#f-budget').value = a.budget || 0;
   $('#f-is-cashbox').checked = Boolean(Number(a.is_cashbox));
   $('#f-is-active').checked = a.is_active === undefined ? true : Boolean(Number(a.is_active));
   $('#f-no').disabled = Boolean(a.is_system);
-  $('#f-name').disabled = Boolean(a.is_system);
+  $('#f-name').disabled = false;
   $('#f-type').disabled = Boolean(a.is_system);
+  $('#f-parent').disabled = Boolean(a.is_system);
   $('#acc-modal-title').textContent = a.is_system
     ? 'تعديل تفاصيل الشركة للحساب الأساسي'
     : 'تعديل حساب';
   updateOpeningBalanceHint();
   openModal('accModal');
+}
+
+function populateAccountParents(selectedId = '', excludedId = '') {
+  const select = $('#f-parent');
+  select.replaceChildren(new Option('— حساب رئيسي —', ''));
+  ACCOUNTS.filter(account => String(account.id) !== String(excludedId))
+    .forEach(account => select.add(new Option(`${account.acc_no} - ${account.name}`, account.id)));
+  select.value = String(selectedId || '');
+}
+
+function syncParentType() {
+  const parent = ACCOUNTS.find(account => String(account.id) === $('#f-parent').value);
+  if (parent?.type) $('#f-type').value = parent.type;
+  updateOpeningBalanceHint();
 }
 
 function updateOpeningBalanceHint() {
@@ -189,6 +212,7 @@ async function saveAccount() {
     acc_no: $('#f-no').value.trim(),
     name: $('#f-name').value.trim(),
     type: $('#f-type').value,
+    parent_account_id: $('#f-parent').value || null,
     opening_balance: parseFloat($('#f-open').value || 0),
     budget: parseFloat($('#f-budget').value || 0),
     is_cashbox: $('#f-is-cashbox').checked,
@@ -231,6 +255,7 @@ async function doImport() {
 }
 
 $('#f-type').addEventListener('change', updateOpeningBalanceHint);
+$('#f-parent').addEventListener('change', syncParentType);
 
 async function wipeAll() {
   if (!await confirmDlg('تحذير نهائي ⚠️ سيتم حذف الحسابات المخصصة وكل القيود، مع الحفاظ على الحسابات الأساسية المشتركة. متأكد؟')) return;
@@ -246,6 +271,7 @@ async function loadAccountPage() {
   const params = new URLSearchParams(location.search);
   const q = params.get('q') || '';
   const shouldEdit = params.get('edit') === '1';
+  const shouldCreate = params.get('create') === '1';
   $('#search').value = q;
 
   try {
@@ -261,6 +287,8 @@ async function loadAccountPage() {
         return;
       }
       editAcc(account);
+    } else if (shouldCreate && CAN_CREATE_ACCOUNTS) {
+      openAccModal();
     }
   } catch (e) { toast(e.message, 'err'); }
 }

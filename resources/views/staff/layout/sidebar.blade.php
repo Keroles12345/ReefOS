@@ -13,6 +13,14 @@
             </details>
         @endsystemPermission
 
+        @systemPermission('staff_bookings', 'view')
+            <div class="staff-nav-links">
+                <a href="{{ route('staff.bookings.index') }}" class="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 {{ request()->routeIs('staff.bookings.*') ? 'active' : '' }}">
+                    <span class="staff-nav-icon" aria-hidden="true">▤</span>{{ __('حجوزات الموظفين') }}
+                </a>
+            </div>
+        @endsystemPermission
+
         @if(
             \App\Support\SystemPermissions::allows(auth('staff')->user(), 'operations', 'view')
             || \App\Support\SystemPermissions::allows(auth('staff')->user(), 'daily_operations', 'view')

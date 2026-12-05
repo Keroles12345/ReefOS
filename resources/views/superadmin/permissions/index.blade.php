@@ -41,7 +41,7 @@
     <main class="system-permissions">
         <section class="system-permissions-card">
             <h2>{{ __('اختيار الشركة والمستخدم') }}</h2>
-            <p class="system-permissions-note">{{ __('اختر الشركة ثم حساب المدير لإسناد صلاحيات النظام له. مدير الشركة يدير صلاحيات موظفيه من لوحة الإدارة.') }}</p>
+            <p class="system-permissions-note">{{ __('اختر الشركة ثم حساب المدير أو المحاسب لإسناد الصلاحيات المسموح بها له. صلاحيات الموردين للمحاسب لا تُمنح تلقائيًا.') }}</p>
             @if(session('status'))
                 <p class="system-permissions-alert" role="status">{{ session('status') }}</p>
             @endif
@@ -76,14 +76,20 @@
         </section>
 
         @if($selectedTenant && ! $users->count())
-            <section class="system-permissions-card system-permissions-empty">{{ __('لا يوجد مديرون مرتبطون بهذه الشركة.') }}</section>
+            <section class="system-permissions-card system-permissions-empty">{{ __('لا يوجد مديرون أو محاسبون مرتبطون بهذه الشركة.') }}</section>
         @elseif($selectedUser)
             <form method="POST" action="{{ route('superadmin.permissions.update') }}" class="system-permissions-card">
                 @csrf
                 <input type="hidden" name="tenant_id" value="{{ $selectedTenant->id }}">
                 <input type="hidden" name="user_id" value="{{ $selectedUser->id }}">
                 <h2>{{ $selectedUser->name }}</h2>
-                <p class="system-permissions-note">{{ __('حدد صلاحيات مدير الشركة. سيتمكن من منح موظفيه فقط الصلاحيات التي اعتمدتها له من صلاحيات الموظفين أدناه، وأي صلاحية تسحبها ستتوقف عن العمل لهم.') }}</p>
+                <p class="system-permissions-note">
+                    @if($selectedUser->role === 'accountant')
+                        {{ __('حدد صلاحيات الموردين لهذا المحاسب فقط. تبقى بقية صلاحياته الحالية دون تغيير.') }}
+                    @else
+                        {{ __('حدد صلاحيات مدير الشركة. سيتمكن من منح موظفيه فقط الصلاحيات التي اعتمدتها له من صلاحيات الموظفين أدناه، وأي صلاحية تسحبها ستتوقف عن العمل لهم.') }}
+                    @endif
+                </p>
                 <table class="system-permissions-table">
                     <thead>
                         <tr>
@@ -176,7 +182,7 @@
                 })();
             </script>
         @elseif($selectedTenant)
-            <section class="system-permissions-card system-permissions-empty">{{ __('اختر مديرًا لعرض صلاحيات النظام وتعديلها.') }}</section>
+            <section class="system-permissions-card system-permissions-empty">{{ __('اختر مديرًا أو محاسبًا لعرض الصلاحيات وتعديلها.') }}</section>
         @endif
     </main>
     </div>

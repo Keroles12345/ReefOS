@@ -5,7 +5,7 @@
 @endphp
 {{-- JS hooks: .resource-column[data-type][data-resource-id][data-capacity], .resource-heading h3, .capacity-counter, .driver-select, .assignment-list, .drop-hint, .capacity-exceeded --}}
 <section
-    class="resource-column group min-w-[18rem] flex-[1_0_18rem] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm
+    class="resource-column group w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm
            [&.capacity-exceeded]:border-red-300 [&.capacity-exceeded]:ring-1 [&.capacity-exceeded]:ring-red-200
            {{ $type }}-column"
     data-type="{{ $type }}" data-resource-id="{{ $resource->id }}" data-region-id="{{ $resource->region_id }}"
@@ -26,7 +26,7 @@
                 <h3 class="truncate text-sm font-semibold text-slate-900">{{ $resource->name }}</h3>
             </div>
             <span class="text-[10px] text-slate-500">{{ $resource->region?->name ?? __('بدون منطقة') }}</span>
-            @if ($type === 'boat')
+            @if (in_array($type, ['boat', 'vehicle'], true))
                 <span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold {{ $resource->ownership_type === 'external' ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-600' }}">
                     {{ $resource->ownership_type === 'external' ? __('خارجي') : __('داخلي') }}
                 </span>

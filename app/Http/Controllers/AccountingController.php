@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\accounts;
 use App\Models\User;
 use App\Support\TenantContext;
+use App\Support\TenantDatabase;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,7 +24,13 @@ use OpenSpout\Writer\XLSX\Writer;
 
 class AccountingController extends Controller
 {
-    private const BACKUP_TABLES = ['users', 'accounts', 'suppliers', 'regions', 'journal_entries', 'journal_lines', 'settings', 'audit_log', 'employee_custody_deposits', 'company_collection_deposits', 'supplier_transactions'];
+    private const BACKUP_TABLES = ['users', 'accounts', 'suppliers', 'regions', 'journal_entries', 'journal_lines', 'settings', 'audit_log', 'employee_custody_deposits', 'company_collection_deposits', 'supplier_transactions', 'inventory_items', 'inventory_movements'];
+
+    private const BACKUP_FORMAT_V1 = 'smartaccounting-mysql-v1';
+
+    private const BACKUP_FORMAT_V2 = 'smartaccounting-mysql-v2';
+
+    private const BACKUP_FORMAT_V3 = 'smartaccounting-mysql-v3';
 
     private const ENTRY_TYPES = ['عادي', 'تسوية', 'افتتاحي', 'إقفال'];
 
@@ -95,12 +102,14 @@ class AccountingController extends Controller
         $user = User::where('username', $username)->first();
         if (! $user) {
             RateLimiter::hit($rateKey, 300);
+
             return back()->withErrors(['username' => 'لا يوجد مستخدم بهذا الاسم'])->withInput();
         }
 
         if ($request->input('act') !== 'setup') {
             if (! $user->security_question || ! $user->security_answer_hash) {
                 RateLimiter::hit($rateKey, 300);
+
                 return back()->withErrors(['username' => 'هذا الحساب لا يوجد له سؤال أمان — تواصل مع مدير النظام'])->withInput();
             }
 
@@ -115,6 +124,7 @@ class AccountingController extends Controller
         ]);
         if (! $this->passwordMatches(trim($request->input('answer')), $user->security_answer_hash)) {
             RateLimiter::hit($rateKey, 300);
+
             return view('forgot', [
                 'step' => 'answer',
                 'question' => $user->security_question,
@@ -133,7 +143,9 @@ class AccountingController extends Controller
 
     public function page(string $view)
     {
-        return view('admin.pages.'.$view, $this->viewData());
+        $data = $this->viewData();
+
+        return view('admin.pages.'.$view, $data);
     }
 
     public function dashboard()
@@ -149,7 +161,7 @@ class AccountingController extends Controller
                 ->select('id', 'username', 'name', 'email', 'role', 'security_question', 'created_at')
                 ->orderBy('id')
                 ->get(),
-            'regions' => \App\Support\TenantDatabase::table('regions')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'regions' => TenantDatabase::table('regions')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]));
     }
 
@@ -160,7 +172,7 @@ class AccountingController extends Controller
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
-        $query = \App\Support\TenantDatabase::table('audit_log');
+        $query = TenantDatabase::table('audit_log');
         if (! empty($filters['q'])) {
             $term = trim($filters['q']);
             $query->where(fn ($builder) => $builder
@@ -199,27 +211,28 @@ class AccountingController extends Controller
     public function dashboardData(): JsonResponse
     {
         $stats = [
-            'accounts' => \App\Support\TenantDatabase::table('accounts')->count(),
-            'entries' => \App\Support\TenantDatabase::table('journal_entries')->count(),
-            'drafts' => \App\Support\TenantDatabase::table('journal_entries')->where('status', 'draft')->count(),
-            'total_debit' => (float) \App\Support\TenantDatabase::table('journal_lines')->join('journal_entries', 'journal_entries.id', '=', 'journal_lines.entry_id')
+            'accounts' => TenantDatabase::table('accounts')->count(),
+            'entries' => TenantDatabase::table('journal_entries')->count(),
+            'drafts' => TenantDatabase::table('journal_entries')->where('status', 'draft')->count(),
+            'total_debit' => (float) TenantDatabase::table('journal_lines')->join('journal_entries', 'journal_entries.id', '=', 'journal_lines.entry_id')
                 ->where('journal_entries.status', 'posted')->sum('journal_lines.debit'),
-            'total_credit' => (float) \App\Support\TenantDatabase::table('journal_lines')->join('journal_entries', 'journal_entries.id', '=', 'journal_lines.entry_id')
+            'total_credit' => (float) TenantDatabase::table('journal_lines')->join('journal_entries', 'journal_entries.id', '=', 'journal_lines.entry_id')
                 ->where('journal_entries.status', 'posted')->sum('journal_lines.credit'),
         ];
-        $recent = \App\Support\TenantDatabase::table('journal_entries')
+        $recent = TenantDatabase::table('journal_entries')
             ->select('journal_entries.*')
             ->selectSub(
-                \App\Support\TenantDatabase::table('journal_lines')->selectRaw('COALESCE(SUM(debit), 0)')->whereColumn('entry_id', 'journal_entries.id'),
+                TenantDatabase::table('journal_lines')->selectRaw('COALESCE(SUM(debit), 0)')->whereColumn('entry_id', 'journal_entries.id'),
                 'total_debit'
             )->orderByDesc('id')->limit(8)->get();
+
         return response()->json(['stats' => $stats, 'recent' => $recent]);
     }
 
     public function accounts(Request $request): JsonResponse
     {
-        $query = \App\Support\TenantDatabase::table('accounts')->select('accounts.*')->selectSub(
-            \App\Support\TenantDatabase::table('journal_lines as jl')
+        $query = TenantDatabase::table('accounts')->select('accounts.*')->selectSub(
+            TenantDatabase::table('journal_lines as jl')
                 ->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
                 ->whereColumn('jl.account_id', 'accounts.id')
                 ->where('je.status', 'posted')
@@ -268,25 +281,33 @@ class AccountingController extends Controller
     public function createAccount(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'acc_no' => ['required', 'string', 'max:100', Rule::unique('accounts', 'acc_no')->where('tenant_id', \App\Support\TenantContext::id())],
+            'acc_no' => ['required', 'string', 'max:100', Rule::unique('accounts', 'acc_no')->where('tenant_id', TenantContext::id())],
             'name' => ['required', 'string', 'max:255'],
             'type' => ['nullable', 'string', 'in:'.implode(',', self::ACCOUNT_TYPES)],
+            'parent_account_id' => ['nullable', 'integer', 'tenant_exists:accounts,id'],
             'opening_balance' => ['nullable', 'numeric'],
             'budget' => ['nullable', 'numeric', 'min:0'],
             'is_cashbox' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
-        $type = $data['type'] ?? '';
+        $parent = ! empty($data['parent_account_id'])
+            ? TenantDatabase::table('accounts')->find((int) $data['parent_account_id'])
+            : null;
+        $type = trim((string) ($data['type'] ?? '')) ?: (string) ($parent->type ?? '');
+        $this->validateAccountParent($parent, null, $type);
         $isCashbox = (bool) ($data['is_cashbox'] ?? false);
         $this->validateCashboxDesignation(trim($data['acc_no']), $type, $isCashbox);
         $accountFields = [];
+        if (Schema::hasColumn('accounts', 'parent_account_id')) {
+            $accountFields['parent_account_id'] = $parent?->id;
+        }
         if (Schema::hasColumn('accounts', 'is_cashbox')) {
             $accountFields['is_cashbox'] = $isCashbox;
         }
         if (Schema::hasColumn('accounts', 'is_active')) {
             $accountFields['is_active'] = (bool) ($data['is_active'] ?? true);
         }
-        $id = \App\Support\TenantDatabase::table('accounts')->insertGetId([
+        $id = TenantDatabase::table('accounts')->insertGetId([
             'acc_no' => trim($data['acc_no']),
             'name' => trim($data['name']),
             'type' => $type,
@@ -303,32 +324,44 @@ class AccountingController extends Controller
 
     public function updateAccount(Request $request, int $id): JsonResponse
     {
-        $account = \App\Support\TenantDatabase::table('accounts')->find($id);
+        $account = TenantDatabase::table('accounts')->find($id);
         abort_if(! $account, 404, 'الحساب غير موجود');
+        if ($this->isInventoryAccountingAccount($id)) {
+            return response()->json(['error' => 'لا يمكن تعديل حساب مرتبط بحركات مخزون مثبتة.'], 409);
+        }
         if ($this->isSupplierAccountingAccount($id)) {
             throw ValidationException::withMessages([
                 'account' => 'حساب المورد أو حساب ذمم الموردين محمي؛ استخدم إجراءات الموردين المالية.',
             ]);
         }
         $data = $request->validate([
-            'acc_no' => ['required', 'string', 'max:100', Rule::unique('accounts', 'acc_no')->ignore($id)->where('tenant_id', \App\Support\TenantContext::id())],
+            'acc_no' => ['required', 'string', 'max:100', Rule::unique('accounts', 'acc_no')->ignore($id)->where('tenant_id', TenantContext::id())],
             'name' => ['required', 'string', 'max:255'],
             'type' => ['nullable', 'string', 'in:'.implode(',', self::ACCOUNT_TYPES)],
+            'parent_account_id' => ['nullable', 'integer', 'tenant_exists:accounts,id'],
             'opening_balance' => ['nullable', 'numeric'],
             'budget' => ['nullable', 'numeric', 'min:0'],
             'is_cashbox' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
-        $type = $account->is_system ? (string) $account->type : (string) ($data['type'] ?? '');
+        $parentProvided = array_key_exists('parent_account_id', $data);
+        $parent = $parentProvided && ! empty($data['parent_account_id'])
+            ? TenantDatabase::table('accounts')->find((int) $data['parent_account_id'])
+            : null;
+        $type = $account->is_system
+            ? (string) $account->type
+            : (trim((string) ($data['type'] ?? '')) ?: (string) ($parent->type ?? ''));
+        if ($parentProvided) {
+            $this->validateAccountParent($parent, $id, $type);
+        }
         $isCashbox = (bool) ($data['is_cashbox'] ?? $account->is_cashbox ?? false);
         $this->validateCashboxDesignation((string) $account->acc_no, $type, $isCashbox);
         if ($account->is_system && (
             trim($data['acc_no']) !== (string) $account->acc_no
-            || trim($data['name']) !== (string) $account->name
             || ($data['type'] ?? '') !== (string) $account->type
         )) {
             throw ValidationException::withMessages([
-                'account' => 'الحساب أساسي ومشترك؛ لا يمكن تغيير رقمه أو اسمه أو نوعه.',
+                'account' => 'الحساب أساسي ومشترك؛ لا يمكن تغيير رقمه أو نوعه.',
             ]);
         }
         if (in_array((string) $account->acc_no, ['4103', '4104'], true)) {
@@ -338,19 +371,22 @@ class AccountingController extends Controller
         }
         $accountChanges = [
             'acc_no' => $account->is_system ? $account->acc_no : trim($data['acc_no']),
-            'name' => $account->is_system ? $account->name : trim($data['name']),
+            'name' => trim($data['name']),
             'type' => $type,
             'opening_balance' => $data['opening_balance'] ?? 0,
             'budget' => $data['budget'] ?? 0,
             'updated_at' => now(),
         ];
+        if (Schema::hasColumn('accounts', 'parent_account_id') && $parentProvided && ! $account->is_system) {
+            $accountChanges['parent_account_id'] = $parent?->id;
+        }
         if (Schema::hasColumn('accounts', 'is_cashbox')) {
             $accountChanges['is_cashbox'] = $isCashbox;
         }
         if (Schema::hasColumn('accounts', 'is_active')) {
             $accountChanges['is_active'] = (bool) ($data['is_active'] ?? $account->is_active ?? true);
         }
-        \App\Support\TenantDatabase::table('accounts')->where('id', $id)->update($accountChanges);
+        TenantDatabase::table('accounts')->where('id', $id)->update($accountChanges);
         $this->audit(Auth::user()->name, 'تعديل حساب', $data['acc_no'].' - '.$data['name']);
 
         return response()->json(['ok' => true]);
@@ -358,8 +394,11 @@ class AccountingController extends Controller
 
     public function deleteAccount(int $id): JsonResponse
     {
-        $account = \App\Support\TenantDatabase::table('accounts')->find($id);
+        $account = TenantDatabase::table('accounts')->find($id);
         abort_if(! $account, 404, 'الحساب غير موجود');
+        if ($this->isInventoryAccountingAccount($id)) {
+            return response()->json(['error' => 'لا يمكن حذف حساب مرتبط بحركات مخزون مثبتة.'], 409);
+        }
         if ($this->isSupplierAccountingAccount($id)) {
             return response()->json(['error' => 'لا يمكن حذف حساب مورد أو حساب ذمم الموردين.'], 409);
         }
@@ -369,10 +408,10 @@ class AccountingController extends Controller
         if (in_array((string) $account->acc_no, ['4103', '4104'], true)) {
             return response()->json(['error' => 'لا يمكن حذف حساب إيرادات العمليات الرئيسي'], 400);
         }
-        if (\App\Support\TenantDatabase::table('journal_lines')->where('account_id', $id)->exists()) {
+        if (TenantDatabase::table('journal_lines')->where('account_id', $id)->exists()) {
             return response()->json(['error' => 'لا يمكن حذف الحساب لوجود حركات مرتبطة به'], 400);
         }
-        \App\Support\TenantDatabase::table('accounts')->where('id', $id)->delete();
+        TenantDatabase::table('accounts')->where('id', $id)->delete();
         $this->audit(Auth::user()->name, 'حذف حساب', $account->acc_no);
 
         return response()->json(['ok' => true]);
@@ -380,23 +419,27 @@ class AccountingController extends Controller
 
     public function wipeAccounts(): JsonResponse
     {
-        if (\App\Support\TenantDatabase::table('accounts')->doesntExist()) {
+        if (TenantDatabase::table('accounts')->doesntExist()) {
             return response()->json(['error' => 'لا توجد حسابات لمسحها'], 400);
         }
         if (Schema::hasTable('company_collection_deposits')
-            && \App\Support\TenantDatabase::table('company_collection_deposits')->exists()) {
+            && TenantDatabase::table('company_collection_deposits')->exists()) {
             return response()->json(['error' => 'لا يمكن مسح دليل الحسابات لوجود سجل تحصيلات شركات دائم.'], 409);
         }
         if ($this->hasSupplierAccountingHistory()) {
             return response()->json(['error' => 'لا يمكن مسح دليل الحسابات لوجود حسابات أو قيود موردين دائمة.'], 409);
         }
+        if (Schema::hasTable('inventory_movements')
+            && TenantDatabase::table('inventory_movements')->exists()) {
+            return response()->json(['error' => 'لا يمكن مسح دليل الحسابات لوجود حركات مخزون وقيود محاسبية دائمة.'], 409);
+        }
         $counts = [
-            'deleted_accounts' => \App\Support\TenantDatabase::table('accounts')->where('is_system', false)->count(),
-            'deleted_entries' => \App\Support\TenantDatabase::table('journal_entries')->count(),
+            'deleted_accounts' => TenantDatabase::table('accounts')->where('is_system', false)->count(),
+            'deleted_entries' => TenantDatabase::table('journal_entries')->count(),
         ];
         DB::transaction(function () {
-            \App\Support\TenantDatabase::table('journal_entries')->delete();
-            \App\Support\TenantDatabase::table('accounts')->where('is_system', false)->delete();
+            TenantDatabase::table('journal_entries')->delete();
+            TenantDatabase::table('accounts')->where('is_system', false)->delete();
         });
         $this->audit(Auth::user()->name, 'مسح شجرة الحسابات');
 
@@ -411,7 +454,7 @@ class AccountingController extends Controller
                 'items' => 'لا يمكن تغيير ميزانية حساب مورد أو حساب ذمم الموردين من دليل الحسابات العام.',
             ]);
         }
-        $containsOperationRevenueGroup = \App\Support\TenantDatabase::table('accounts')
+        $containsOperationRevenueGroup = TenantDatabase::table('accounts')
             ->whereIn('id', collect($data['items'])->pluck('id')->unique())
             ->whereIn('acc_no', ['4103', '4104'])
             ->exists();
@@ -423,7 +466,7 @@ class AccountingController extends Controller
 
         DB::transaction(function () use ($data) {
             foreach ($data['items'] as $item) {
-                \App\Support\TenantDatabase::table('accounts')->where('id', $item['id'])->update(['budget' => $item['budget'], 'updated_at' => now()]);
+                TenantDatabase::table('accounts')->where('id', $item['id'])->update(['budget' => $item['budget'], 'updated_at' => now()]);
             }
         });
         $this->audit(Auth::user()->name, 'تحديث ميزانيات الحسابات');
@@ -437,7 +480,7 @@ class AccountingController extends Controller
         abort_unless(TenantContext::isInitialized() && $tenantId !== null, 403, 'تعذر تحديد الشركة الحالية');
 
         $accounts = accounts::query()->where('accounts.tenant_id', $tenantId)->select('accounts.*')->selectSub(
-            \App\Support\TenantDatabase::table('journal_lines as jl')
+            TenantDatabase::table('journal_lines as jl')
                 ->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
                 ->whereColumn('jl.account_id', 'accounts.id')
                 ->where('je.status', 'posted')
@@ -448,6 +491,48 @@ class AccountingController extends Controller
             (float) $account->opening_balance + (float) $account->posted_movement,
             2,
         ));
+        if (Schema::hasColumn('accounts', 'parent_account_id')) {
+            $accountsById = $accounts->keyBy('id');
+            foreach ($accounts as $account) {
+                $parentId = (int) ($account->parent_account_id ?? 0);
+                $parent = $accountsById->get($parentId);
+                if ($parent && $parent->id !== $account->id && (string) $parent->type === (string) $account->type) {
+                    $parent->tree_children = collect($parent->tree_children ?? [])->push($account);
+                    $account->tree_parent_id = $parentId;
+                }
+            }
+        }
+        foreach (['4103', '4104'] as $parentNumber) {
+            $parent = $accounts->first(fn ($account) => (string) $account->acc_no === $parentNumber);
+            if (! $parent) {
+                continue;
+            }
+
+            $children = $accounts->filter(fn ($account) => ! isset($account->tree_parent_id)
+                && str_starts_with((string) $account->acc_no, $parentNumber)
+                && (string) $account->acc_no !== $parentNumber)->values();
+            if ($children->isNotEmpty()) {
+                $parent->tree_children = collect($parent->tree_children ?? [])->concat($children);
+                foreach ($children as $child) {
+                    $child->tree_parent_id = (int) $parent->id;
+                }
+            }
+        }
+        $includeChildBalances = function ($account) use (&$includeChildBalances): void {
+            $children = collect($account->tree_children ?? []);
+            foreach ($children as $child) {
+                $includeChildBalances($child);
+            }
+            if ($children->isNotEmpty()) {
+                $account->current_balance = round(
+                    (float) $account->current_balance + (float) $children->sum('current_balance'),
+                    2,
+                );
+            }
+        };
+        foreach ($accounts->reject(fn ($account) => isset($account->tree_parent_id)) as $account) {
+            $includeChildBalances($account);
+        }
         $tree = [];
         foreach (self::ACCOUNT_TYPES as $type) {
             $groups = [];
@@ -455,46 +540,14 @@ class AccountingController extends Controller
                 ? $accounts->filter(fn ($account) => ! in_array($account->type, array_slice(self::ACCOUNT_TYPES, 0, 5), true))
                 : $accounts->where('type', $type);
             foreach ($typeAccounts as $account) {
+                if (isset($account->tree_parent_id)) {
+                    continue;
+                }
                 $key = substr((string) $account->acc_no, 0, 2);
                 $groups[$key][] = $account;
             }
             if (! $groups) {
                 continue;
-            }
-            if ($type === 'إيرادات' && isset($groups['41'])) {
-                $items = collect($groups['41']);
-                $nestedIds = [];
-                foreach (['4103', '4104'] as $parentNumber) {
-                    $parent = $items->first(fn ($account) => (string) $account->acc_no === $parentNumber);
-                    if (! $parent) {
-                        continue;
-                    }
-
-                    $children = $items->filter(fn ($account) => str_starts_with((string) $account->acc_no, $parentNumber)
-                        && (string) $account->acc_no !== $parentNumber)->values();
-                    $parent->tree_children = $children;
-                    $parent->current_balance = round(
-                        (float) $parent->current_balance + (float) $children->sum('current_balance'),
-                        2,
-                    );
-                    $nestedIds = array_merge($nestedIds, $children->pluck('id')->all());
-                }
-                $groups['41'] = $items->reject(fn ($account) => in_array($account->id, $nestedIds, true))->values()->all();
-            }
-            if ($type === 'خصوم' && isset($groups['21'])
-                && Schema::hasColumn('accounts', 'is_supplier_payables_parent')) {
-                $items = collect($groups['21']);
-                $nestedIds = [];
-                foreach ($items->where('is_supplier_payables_parent', true) as $parent) {
-                    $children = $accounts->where('parent_account_id', $parent->id)->values();
-                    $parent->tree_children = $children;
-                    $parent->current_balance = round(
-                        (float) $parent->current_balance + (float) $children->sum('current_balance'),
-                        2,
-                    );
-                    $nestedIds = array_merge($nestedIds, $children->pluck('id')->all());
-                }
-                $groups['21'] = $items->reject(fn ($account) => in_array($account->id, $nestedIds, true))->values()->all();
             }
             $labels = [
                 'أصول' => ['11' => 'أصول متداولة', '12' => 'حسابات مدينة', '13' => 'مخزون', '14' => 'أصول ثابتة', '15' => 'أخرى'],
@@ -519,7 +572,7 @@ class AccountingController extends Controller
     public function nextMovementNo(): JsonResponse
     {
         $max = 0;
-        foreach (\App\Support\TenantDatabase::table('journal_entries')->pluck('movement_no') as $movement) {
+        foreach (TenantDatabase::table('journal_entries')->pluck('movement_no') as $movement) {
             if (is_numeric(str_replace(',', '', $movement))) {
                 $max = max($max, (int) str_replace(',', '', $movement));
             }
@@ -530,13 +583,13 @@ class AccountingController extends Controller
 
     public function journal(Request $request): JsonResponse
     {
-        $query = \App\Support\TenantDatabase::table('journal_entries as je');
+        $query = TenantDatabase::table('journal_entries as je');
         $this->applyJournalFilters($query, $request);
         $limit = min(max((int) $request->query('limit', 500), 1), 2000);
         $entries = $query->select('je.*')
             ->orderByDesc('je.entry_date')->orderByDesc('je.id')->limit($limit)->get();
         $ids = $entries->pluck('id');
-        $lines = \App\Support\TenantDatabase::table('journal_lines as jl')->join('accounts as a', 'a.id', '=', 'jl.account_id')
+        $lines = TenantDatabase::table('journal_lines as jl')->join('accounts as a', 'a.id', '=', 'jl.account_id')
             ->whereIn('jl.entry_id', $ids)->select('jl.id', 'jl.entry_id', 'jl.account_id', 'a.acc_no', 'a.name', 'jl.debit', 'jl.credit')
             ->orderBy('jl.id')->get()->groupBy('entry_id');
         $result = $entries->map(function ($entry) use ($lines) {
@@ -553,11 +606,11 @@ class AccountingController extends Controller
     public function createJournal(Request $request): JsonResponse
     {
         $data = $this->validatedJournal($request);
-        if (\App\Support\TenantDatabase::table('journal_entries')->where('movement_no', $data['movement_no'])->exists()) {
+        if (TenantDatabase::table('journal_entries')->where('movement_no', $data['movement_no'])->exists()) {
             return response()->json(['error' => 'رقم الحركة مستخدم بالفعل'], 400);
         }
         $id = DB::transaction(function () use ($data) {
-            $id = \App\Support\TenantDatabase::table('journal_entries')->insertGetId([
+            $id = TenantDatabase::table('journal_entries')->insertGetId([
                 'movement_no' => $data['movement_no'],
                 'entry_date' => $data['entry_date'],
                 'description' => $data['description'],
@@ -569,7 +622,7 @@ class AccountingController extends Controller
                 'updated_at' => now(),
             ]);
             foreach ($data['lines'] as $line) {
-                \App\Support\TenantDatabase::table('journal_lines')->insert($line + ['entry_id' => $id]);
+                TenantDatabase::table('journal_lines')->insert($line + ['entry_id' => $id]);
             }
 
             return $id;
@@ -583,7 +636,7 @@ class AccountingController extends Controller
     {
         $data = $this->validatedJournal($request);
         $error = DB::transaction(function () use ($id, $data): ?string {
-            $entry = \App\Support\TenantDatabase::table('journal_entries')->where('id', $id)->lockForUpdate()->first();
+            $entry = TenantDatabase::table('journal_entries')->where('id', $id)->lockForUpdate()->first();
             abort_if(! $entry, 404, 'القيد غير موجود');
             if ($this->isCompanyCollectionEntry($id)) {
                 return 'لا يمكن تعديل قيد تحصيل شركة مثبت.';
@@ -597,14 +650,17 @@ class AccountingController extends Controller
             if ($this->isSupplierTransactionEntry($id)) {
                 return 'لا يمكن تعديل قيد مورد مرحّل؛ سجّل قيدًا عكسيًا عند الحاجة.';
             }
-            if (\App\Support\TenantDatabase::table('journal_entries')->where('movement_no', $data['movement_no'])->where('id', '<>', $id)->exists()) {
+            if ($this->isInventoryEntry($id)) {
+                return 'لا يمكن تعديل قيد مخزون مرحّل؛ استخدم حركة تصحيح معتمدة.';
+            }
+            if (TenantDatabase::table('journal_entries')->where('movement_no', $data['movement_no'])->where('id', '<>', $id)->exists()) {
                 return 'رقم الحركة مستخدم بالفعل';
             }
 
-            \App\Support\TenantDatabase::table('journal_entries')->where('id', $id)->update(collect($data)->except('lines')->all() + ['updated_at' => now()]);
-            \App\Support\TenantDatabase::table('journal_lines')->where('entry_id', $id)->delete();
+            TenantDatabase::table('journal_entries')->where('id', $id)->update(collect($data)->except('lines')->all() + ['updated_at' => now()]);
+            TenantDatabase::table('journal_lines')->where('entry_id', $id)->delete();
             foreach ($data['lines'] as $line) {
-                \App\Support\TenantDatabase::table('journal_lines')->insert($line + ['entry_id' => $id]);
+                TenantDatabase::table('journal_lines')->insert($line + ['entry_id' => $id]);
             }
 
             return null;
@@ -620,7 +676,7 @@ class AccountingController extends Controller
 
     public function deleteJournal(int $id): JsonResponse
     {
-        $entry = \App\Support\TenantDatabase::table('journal_entries')->find($id);
+        $entry = TenantDatabase::table('journal_entries')->find($id);
         abort_if(! $entry, 404, 'القيد غير موجود');
         if ($this->isCompanyCollectionEntry($id)) {
             return response()->json(['error' => 'لا يمكن حذف قيد تحصيل شركة مثبت.'], 400);
@@ -631,10 +687,16 @@ class AccountingController extends Controller
         if ($this->isSupplierTransactionEntry($id)) {
             return response()->json(['error' => 'لا يمكن حذف قيد مورد مرحّل؛ استخدم إجراء العكس.'], 409);
         }
+        if ($this->isInventoryEntry($id)) {
+            return response()->json(['error' => 'لا يمكن حذف قيد مخزون مرحّل.'], 409);
+        }
+        if ($this->isInventoryControlAccountEntry($id)) {
+            return response()->json(['error' => 'لا يمكن حذف قيد يستخدم حساب المخزون 1301.'], 409);
+        }
         if ($entry->status === 'posted' && Auth::user()->role !== 'admin') {
             return response()->json(['error' => 'حذف القيود المرحلة لمدير النظام فقط'], 403);
         }
-        \App\Support\TenantDatabase::table('journal_entries')->where('id', $id)->delete();
+        TenantDatabase::table('journal_entries')->where('id', $id)->delete();
         $this->audit(Auth::user()->name, 'حذف قيد', 'رقم الحركة '.$entry->movement_no);
 
         return response()->json(['ok' => true]);
@@ -646,20 +708,35 @@ class AccountingController extends Controller
             'scope' => ['required', 'in:all,month'],
             'month' => ['required_if:scope,month', 'nullable', 'date_format:Y-m'],
         ]);
-        $query = \App\Support\TenantDatabase::table('journal_entries');
+        $query = TenantDatabase::table('journal_entries');
         if (Schema::hasTable('supplier_transactions')) {
             $query->whereNotIn(
                 'id',
-                \App\Support\TenantDatabase::table('supplier_transactions')->select('journal_entry_id')
+                TenantDatabase::table('supplier_transactions')->select('journal_entry_id')
             );
         }
-        $query->whereNotIn('id', \App\Support\TenantDatabase::table('employee_custody_deposits')->select('journal_entry_id')->whereNotNull('journal_entry_id'));
+        $query->whereNotIn('id', TenantDatabase::table('employee_custody_deposits')->select('journal_entry_id')->whereNotNull('journal_entry_id'));
         if (Schema::hasTable('company_collection_deposits')) {
             $query->whereNotIn(
                 'id',
-                \App\Support\TenantDatabase::table('company_collection_deposits')
+                TenantDatabase::table('company_collection_deposits')
                     ->select('journal_entry_id')
                     ->whereNotNull('journal_entry_id')
+            );
+        }
+        if (Schema::hasTable('inventory_movements')) {
+            $query->whereNotIn(
+                'id',
+                TenantDatabase::table('inventory_movements')->select('journal_entry_id')
+            );
+        }
+        if (Schema::hasTable('inventory_items')) {
+            $query->whereNotIn(
+                'id',
+                TenantDatabase::table('journal_lines')->select('entry_id')->whereIn(
+                    'account_id',
+                    TenantDatabase::table('accounts')->select('id')->where('acc_no', '1301')
+                )
             );
         }
         if ($data['scope'] === 'month') {
@@ -685,7 +762,7 @@ class AccountingController extends Controller
     private function changeJournalStatus(int $id, string $status): JsonResponse
     {
         $entry = DB::transaction(function () use ($id, $status) {
-            $entry = \App\Support\TenantDatabase::table('journal_entries')->where('id', $id)->lockForUpdate()->first();
+            $entry = TenantDatabase::table('journal_entries')->where('id', $id)->lockForUpdate()->first();
             abort_if(! $entry, 404, 'القيد غير موجود');
             if ($this->isCompanyCollectionEntry($id)) {
                 throw ValidationException::withMessages([
@@ -702,9 +779,19 @@ class AccountingController extends Controller
                     'entry' => 'لا يمكن تغيير حالة قيد مورد مرحّل؛ استخدم إجراء العكس.',
                 ]);
             }
+            if ($this->isInventoryEntry($id)) {
+                throw ValidationException::withMessages([
+                    'entry' => 'لا يمكن تغيير حالة قيد مخزون مرحّل.',
+                ]);
+            }
+            if ($this->isInventoryControlAccountEntry($id)) {
+                throw ValidationException::withMessages([
+                    'entry' => 'لا يمكن تغيير حالة قيد يستخدم حساب المخزون 1301.',
+                ]);
+            }
 
             if ($status === 'posted') {
-                $totals = \App\Support\TenantDatabase::table('journal_lines')->where('entry_id', $id)
+                $totals = TenantDatabase::table('journal_lines')->where('entry_id', $id)
                     ->selectRaw('COUNT(*) as line_count')
                     ->selectRaw('COALESCE(SUM(debit), 0) as debit_total')
                     ->selectRaw('COALESCE(SUM(credit), 0) as credit_total')
@@ -723,7 +810,7 @@ class AccountingController extends Controller
                 }
             }
 
-            \App\Support\TenantDatabase::table('journal_entries')->where('id', $id)->update(['status' => $status, 'updated_at' => now()]);
+            TenantDatabase::table('journal_entries')->where('id', $id)->update(['status' => $status, 'updated_at' => now()]);
 
             return $entry;
         });
@@ -764,7 +851,7 @@ class AccountingController extends Controller
             throw ValidationException::withMessages(['lines' => 'القيد يحتاج سطرين على الأقل ويجب أن يتوازن المدين والدائن']);
         }
         $supplierAccountUsed = Schema::hasColumn('accounts', 'is_supplier_account')
-            && \App\Support\TenantDatabase::table('accounts')
+            && TenantDatabase::table('accounts')
                 ->whereIn('id', array_column($lines, 'account_id'))
                 ->where(function ($query): void {
                     $query->where('is_supplier_account', true)
@@ -774,6 +861,15 @@ class AccountingController extends Controller
         if ($supplierAccountUsed) {
             throw ValidationException::withMessages([
                 'lines' => 'استخدم إجراءات حساب المورد لترحيل حركاته؛ لا يمكن إدخاله في قيد يومية عام.',
+            ]);
+        }
+        if (Schema::hasTable('inventory_items')
+            && TenantDatabase::table('accounts')
+                ->where('acc_no', '1301')
+                ->whereIn('id', array_column($lines, 'account_id'))
+                ->exists()) {
+            throw ValidationException::withMessages([
+                'lines' => 'استخدم صفحة المخزون لترحيل حركات حساب 1301.',
             ]);
         }
 
@@ -819,13 +915,13 @@ class AccountingController extends Controller
     public function ledger(Request $request): JsonResponse
     {
         $data = $request->validate(['acc_no' => ['required', 'string'], 'from' => ['nullable', 'date'], 'to' => ['nullable', 'date'], 'region' => ['nullable', 'string']]);
-        $account = \App\Support\TenantDatabase::table('accounts')->where('acc_no', $data['acc_no'])->first();
+        $account = TenantDatabase::table('accounts')->where('acc_no', $data['acc_no'])->first();
         if (! $account) {
             return response()->json(['error' => 'رقم الحساب غير موجود'], 404);
         }
-        $openQuery = \App\Support\TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+        $openQuery = TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
             ->where('jl.account_id', $account->id)->where('je.status', 'posted');
-        $periodQuery = \App\Support\TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+        $periodQuery = TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
             ->where('jl.account_id', $account->id)->where('je.status', 'posted');
         $this->applyLedgerFilters($openQuery, $data, true);
         $this->applyLedgerFilters($periodQuery, $data, false);
@@ -872,7 +968,7 @@ class AccountingController extends Controller
     public function trialBalance(Request $request): JsonResponse
     {
         $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date'], 'region' => ['nullable', 'string']]);
-        $accounts = \App\Support\TenantDatabase::table('accounts as a')->select('a.id', 'a.acc_no', 'a.name', 'a.opening_balance')
+        $accounts = TenantDatabase::table('accounts as a')->select('a.id', 'a.acc_no', 'a.name', 'a.opening_balance')
             ->selectSub(function ($query) use ($data) {
                 $query->from('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
                     ->whereColumn('jl.account_id', 'a.id')->where('je.status', 'posted');
@@ -886,7 +982,7 @@ class AccountingController extends Controller
                 }
                 $query->selectRaw('COALESCE(SUM(jl.debit - jl.credit), 0)');
             }, 'pre')->get();
-        $period = \App\Support\TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+        $period = TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
             ->where('je.status', 'posted')
             ->when(! empty($data['from']), fn ($q) => $q->where('je.entry_date', '>=', $data['from']))
             ->when(! empty($data['to']), fn ($q) => $q->where('je.entry_date', '<=', $data['to']))
@@ -923,9 +1019,9 @@ class AccountingController extends Controller
     public function budget(Request $request): JsonResponse
     {
         $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date'], 'region' => ['nullable', 'string'], 'type' => ['nullable', 'string']]);
-        $accounts = \App\Support\TenantDatabase::table('accounts')->orderByRaw('CAST(acc_no AS UNSIGNED), acc_no')
+        $accounts = TenantDatabase::table('accounts')->orderByRaw('CAST(acc_no AS UNSIGNED), acc_no')
             ->when(! empty($data['type']), fn ($q) => $q->where('type', $data['type']))->get();
-        $actuals = \App\Support\TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+        $actuals = TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
             ->where('je.status', 'posted')
             ->when(! empty($data['from']), fn ($q) => $q->where('je.entry_date', '>=', $data['from']))
             ->when(! empty($data['to']), fn ($q) => $q->where('je.entry_date', '<=', $data['to']))
@@ -957,7 +1053,7 @@ class AccountingController extends Controller
     public function incomeStatement(Request $request): JsonResponse
     {
         $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date'], 'region' => ['nullable', 'string']]);
-        $rows = \App\Support\TenantDatabase::table('accounts as a')
+        $rows = TenantDatabase::table('accounts as a')
             ->leftJoin('journal_lines as jl', 'jl.account_id', '=', 'a.id')
             ->leftJoin('journal_entries as je', function ($join) use ($data) {
                 $join->on('je.id', '=', 'jl.entry_id')->where('je.status', 'posted');
@@ -1042,14 +1138,14 @@ class AccountingController extends Controller
     public function cashFlow(Request $request): JsonResponse
     {
         $data = $request->validate(['from' => ['nullable', 'date'], 'to' => ['nullable', 'date'], 'region' => ['nullable', 'string']]);
-        $cashAccounts = \App\Support\TenantDatabase::table('accounts')->where('type', 'أصول')
+        $cashAccounts = TenantDatabase::table('accounts')->where('type', 'أصول')
             ->where(function ($query) {
                 $query->where('name', 'like', '%صندوق%')->orWhere('name', 'like', '%بنك%')->orWhere('name', 'like', '%نقد%');
             })->orderByRaw('CAST(acc_no AS UNSIGNED), acc_no')->get();
         $totals = ['opening' => 0.0, 'inflow' => 0.0, 'outflow' => 0.0, 'closing' => 0.0];
         $rows = [];
         foreach ($cashAccounts as $account) {
-            $openingQuery = \App\Support\TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+            $openingQuery = TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
                 ->where('jl.account_id', $account->id)->where('je.status', 'posted');
             if (! empty($data['region'])) {
                 $openingQuery->where('je.region', $data['region']);
@@ -1058,7 +1154,7 @@ class AccountingController extends Controller
                 $openingQuery->where('je.entry_date', '<', $data['from']);
             }
             $opening = (float) $account->opening_balance + (float) $openingQuery->sum(DB::raw('jl.debit - jl.credit'));
-            $periodQuery = \App\Support\TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+            $periodQuery = TenantDatabase::table('journal_lines as jl')->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
                 ->where('jl.account_id', $account->id)->where('je.status', 'posted')
                 ->when(! empty($data['from']), fn ($q) => $q->where('je.entry_date', '>=', $data['from']))
                 ->when(! empty($data['to']), fn ($q) => $q->where('je.entry_date', '<=', $data['to']))
@@ -1081,7 +1177,7 @@ class AccountingController extends Controller
 
     private function balancesAsOf(?string $to, ?string $region): array
     {
-        $accounts = \App\Support\TenantDatabase::table('accounts as a')
+        $accounts = TenantDatabase::table('accounts as a')
             ->leftJoin('journal_lines as jl', 'jl.account_id', '=', 'a.id')
             ->leftJoin('journal_entries as je', function ($join) use ($to, $region) {
                 $join->on('je.id', '=', 'jl.entry_id')->where('je.status', 'posted');
@@ -1252,13 +1348,13 @@ class AccountingController extends Controller
 
     public function regions(): JsonResponse
     {
-        return response()->json(['regions' => \App\Support\TenantDatabase::table('regions')->orderBy('id')->get()->map(function ($region) {
-            $region->usage_count = \App\Support\TenantDatabase::table('journal_entries')->where('region', $region->name)->count()
-                + \App\Support\TenantDatabase::table('hotels')->where('region_id', $region->id)->count()
-                + \App\Support\TenantDatabase::table('trips')->where('region_id', $region->id)->count()
-                + \App\Support\TenantDatabase::table('boats')->where('region_id', $region->id)->count()
-                + \App\Support\TenantDatabase::table('vehicles')->where('region_id', $region->id)->count()
-                + \App\Support\TenantDatabase::table('staff_region_assignments')->where('region_id', $region->id)->count();
+        return response()->json(['regions' => TenantDatabase::table('regions')->orderBy('id')->get()->map(function ($region) {
+            $region->usage_count = TenantDatabase::table('journal_entries')->where('region', $region->name)->count()
+                + TenantDatabase::table('hotels')->where('region_id', $region->id)->count()
+                + TenantDatabase::table('trips')->where('region_id', $region->id)->count()
+                + TenantDatabase::table('boats')->where('region_id', $region->id)->count()
+                + TenantDatabase::table('vehicles')->where('region_id', $region->id)->count()
+                + TenantDatabase::table('staff_region_assignments')->where('region_id', $region->id)->count();
 
             return $region;
         })]);
@@ -1267,8 +1363,8 @@ class AccountingController extends Controller
     public function regionHotels(): JsonResponse
     {
         return response()->json([
-            'regions' => \App\Support\TenantDatabase::table('regions')->orderByDesc('is_active')->orderBy('name')->get(['id', 'name', 'is_active']),
-            'hotels' => \App\Support\TenantDatabase::table('hotels')
+            'regions' => TenantDatabase::table('regions')->orderByDesc('is_active')->orderBy('name')->get(['id', 'name', 'is_active']),
+            'hotels' => TenantDatabase::table('hotels')
                 ->leftJoin('regions', 'regions.id', '=', 'hotels.region_id')
                 ->orderBy('hotels.name')
                 ->get([
@@ -1284,8 +1380,8 @@ class AccountingController extends Controller
     public function regionTrips(): JsonResponse
     {
         return response()->json([
-            'regions' => \App\Support\TenantDatabase::table('regions')->orderByDesc('is_active')->orderBy('name')->get(['id', 'name', 'is_active']),
-            'trips' => \App\Support\TenantDatabase::table('trips')
+            'regions' => TenantDatabase::table('regions')->orderByDesc('is_active')->orderBy('name')->get(['id', 'name', 'is_active']),
+            'trips' => TenantDatabase::table('trips')
                 ->leftJoin('regions', 'regions.id', '=', 'trips.region_id')
                 ->orderBy('trips.name')
                 ->get([
@@ -1301,7 +1397,7 @@ class AccountingController extends Controller
     public function tripHotels(): JsonResponse
     {
         return response()->json([
-            'trips' => \App\Support\TenantDatabase::table('trips')
+            'trips' => TenantDatabase::table('trips')
                 ->leftJoin('regions', 'regions.id', '=', 'trips.region_id')
                 ->orderBy('trips.name')
                 ->get([
@@ -1311,7 +1407,7 @@ class AccountingController extends Controller
                     'regions.name as region_name',
                     'regions.is_active as region_is_active',
                 ]),
-            'hotels' => \App\Support\TenantDatabase::table('hotels')
+            'hotels' => TenantDatabase::table('hotels')
                 ->join('regions', 'regions.id', '=', 'hotels.region_id')
                 ->where('hotels.status', true)
                 ->where('regions.is_active', true)
@@ -1322,7 +1418,7 @@ class AccountingController extends Controller
                     'hotels.region_id',
                     'regions.name as region_name',
                 ]),
-            'assignments' => \App\Support\TenantDatabase::table('trips_hotels')
+            'assignments' => TenantDatabase::table('trips_hotels')
                 ->where('status', true)
                 ->get(['trip_id', 'hotel_id', 'pickup_time']),
         ]);
@@ -1330,7 +1426,7 @@ class AccountingController extends Controller
 
     public function updateTripHotels(Request $request, int $id): JsonResponse
     {
-        $trip = \App\Support\TenantDatabase::table('trips')->where('id', $id)->first();
+        $trip = TenantDatabase::table('trips')->where('id', $id)->first();
         abort_if(! $trip, 404, 'الرحلة غير موجودة');
 
         $data = $request->validate([
@@ -1340,12 +1436,12 @@ class AccountingController extends Controller
             'hotel_times.*' => ['nullable', 'date_format:H:i'],
         ]);
 
-        if (! $trip->region_id || ! \App\Support\TenantDatabase::table('regions')->where('id', $trip->region_id)->where('is_active', true)->exists()) {
+        if (! $trip->region_id || ! TenantDatabase::table('regions')->where('id', $trip->region_id)->where('is_active', true)->exists()) {
             return response()->json(['error' => 'حدد منطقة نشطة للرحلة أولًا.'], 422);
         }
 
         $hotelIds = collect($data['hotel_ids'])->map(fn ($hotelId) => (int) $hotelId)->all();
-        $validHotelCount = \App\Support\TenantDatabase::table('hotels')
+        $validHotelCount = TenantDatabase::table('hotels')
             ->join('regions', 'regions.id', '=', 'hotels.region_id')
             ->whereIn('hotels.id', $hotelIds)
             ->where('hotels.region_id', $trip->region_id)
@@ -1358,12 +1454,12 @@ class AccountingController extends Controller
         }
 
         DB::transaction(function () use ($id, $hotelIds, $data): void {
-            $existingAssignments = \App\Support\TenantDatabase::table('trips_hotels')
+            $existingAssignments = TenantDatabase::table('trips_hotels')
                 ->where('trip_id', $id)
                 ->get(['hotel_id', 'pickup_time'])
                 ->keyBy(fn ($assignment) => (int) $assignment->hotel_id);
 
-            \App\Support\TenantDatabase::table('trips_hotels')
+            TenantDatabase::table('trips_hotels')
                 ->where('trip_id', $id)
                 ->whereNotIn('hotel_id', $hotelIds ?: [0])
                 ->where('status', true)
@@ -1373,7 +1469,7 @@ class AccountingController extends Controller
                 $pickupTime = array_key_exists($hotelId, $data['hotel_times'] ?? [])
                     ? ($data['hotel_times'][$hotelId] ?: null)
                     : ($existingAssignments->get($hotelId)?->pickup_time);
-                \App\Support\TenantDatabase::table('trips_hotels')->updateOrInsert(
+                TenantDatabase::table('trips_hotels')->updateOrInsert(
                     ['trip_id' => $id, 'hotel_id' => $hotelId],
                     [
                         'status' => true,
@@ -1385,7 +1481,7 @@ class AccountingController extends Controller
             }
         });
 
-        $hotelNames = \App\Support\TenantDatabase::table('hotels')->whereIn('id', $hotelIds)->orderBy('name')->pluck('name')->implode('، ');
+        $hotelNames = TenantDatabase::table('hotels')->whereIn('id', $hotelIds)->orderBy('name')->pluck('name')->implode('، ');
         $this->audit(Auth::user()->name, 'ربط فنادق برحلة', $trip->name.' — '.($hotelNames ?: 'تم إلغاء كل الفنادق'));
 
         return response()->json(['ok' => true]);
@@ -1398,18 +1494,18 @@ class AccountingController extends Controller
                 'present',
                 'nullable',
                 'integer',
-                Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', \App\Support\TenantContext::id()),
+                Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', TenantContext::id()),
             ],
         ]);
-        $trip = \App\Support\TenantDatabase::table('trips')->where('id', $id)->first();
+        $trip = TenantDatabase::table('trips')->where('id', $id)->first();
         abort_if(! $trip, 404, 'الرحلة غير موجودة');
 
-        \App\Support\TenantDatabase::table('trips')->where('id', $id)->update([
+        TenantDatabase::table('trips')->where('id', $id)->update([
             'region_id' => $data['region_id'],
             'updated_at' => now(),
         ]);
         $regionName = $data['region_id']
-            ? \App\Support\TenantDatabase::table('regions')->where('id', $data['region_id'])->value('name')
+            ? TenantDatabase::table('regions')->where('id', $data['region_id'])->value('name')
             : 'بدون منطقة';
         $this->audit(Auth::user()->name, 'تحديد منطقة رحلة', $trip->name.' — '.$regionName);
 
@@ -1423,17 +1519,17 @@ class AccountingController extends Controller
                 'present',
                 'nullable',
                 'integer',
-                Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', \App\Support\TenantContext::id()),
+                Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', TenantContext::id()),
             ],
         ]);
-        $hotel = \App\Support\TenantDatabase::table('hotels')->where('id', $id)->first();
+        $hotel = TenantDatabase::table('hotels')->where('id', $id)->first();
         abort_if(! $hotel, 404, 'الفندق غير موجود');
 
-        \App\Support\TenantDatabase::table('hotels')->where('id', $id)->update([
+        TenantDatabase::table('hotels')->where('id', $id)->update([
             'region_id' => $data['region_id'],
             'updated_at' => now(),
         ]);
-        $this->audit(Auth::user()->name, 'تحديد منطقة فندق', $hotel->name.' — '.($data['region_id'] ? \App\Support\TenantDatabase::table('regions')->where('id', $data['region_id'])->value('name') : 'بدون منطقة'));
+        $this->audit(Auth::user()->name, 'تحديد منطقة فندق', $hotel->name.' — '.($data['region_id'] ? TenantDatabase::table('regions')->where('id', $data['region_id'])->value('name') : 'بدون منطقة'));
 
         return response()->json(['ok' => true]);
     }
@@ -1446,16 +1542,16 @@ class AccountingController extends Controller
             'region_ids.*' => [
                 'integer',
                 'distinct',
-                Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', \App\Support\TenantContext::id()),
+                Rule::exists('regions', 'id')->where('is_active', true)->where('tenant_id', TenantContext::id()),
             ],
         ]);
 
         $regionAssignments = array_fill_keys(
             $data['region_ids'],
-            ['tenant_id' => \App\Support\TenantContext::id()],
+            ['tenant_id' => TenantContext::id()],
         );
         $user->regions()->sync($regionAssignments);
-        $regionNames = \App\Support\TenantDatabase::table('regions')->whereIn('id', $data['region_ids'])->orderBy('name')->pluck('name')->implode('، ');
+        $regionNames = TenantDatabase::table('regions')->whereIn('id', $data['region_ids'])->orderBy('name')->pluck('name')->implode('، ');
         $this->audit(Auth::user()->name, 'تحديد مناطق موظف', $user->name.' — '.($regionNames ?: 'بدون مناطق'));
 
         return response()->json(['ok' => true]);
@@ -1463,8 +1559,8 @@ class AccountingController extends Controller
 
     public function createRegion(Request $request): JsonResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:120', Rule::unique('regions', 'name')->where('tenant_id', \App\Support\TenantContext::id())]]);
-        $id = \App\Support\TenantDatabase::table('regions')->insertGetId(['name' => trim($data['name']), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:120', Rule::unique('regions', 'name')->where('tenant_id', TenantContext::id())]]);
+        $id = TenantDatabase::table('regions')->insertGetId(['name' => trim($data['name']), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
         $this->audit(Auth::user()->name, 'إضافة منطقة', $data['name']);
 
         return response()->json(['ok' => true, 'id' => $id]);
@@ -1472,17 +1568,17 @@ class AccountingController extends Controller
 
     public function renameRegion(Request $request, int $id): JsonResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:120', Rule::unique('regions', 'name')->ignore($id)->where('tenant_id', \App\Support\TenantContext::id())]]);
-        $region = \App\Support\TenantDatabase::table('regions')->find($id);
+        $data = $request->validate(['name' => ['required', 'string', 'max:120', Rule::unique('regions', 'name')->ignore($id)->where('tenant_id', TenantContext::id())]]);
+        $region = TenantDatabase::table('regions')->find($id);
         abort_if(! $region, 404, 'المنطقة غير موجودة');
         DB::transaction(function () use ($id, $region, $data) {
-            \App\Support\TenantDatabase::table('regions')->where('id', $id)->update(['name' => trim($data['name']), 'updated_at' => now()]);
-            $entries = \App\Support\TenantDatabase::table('journal_entries')->where('region', $region->name);
+            TenantDatabase::table('regions')->where('id', $id)->update(['name' => trim($data['name']), 'updated_at' => now()]);
+            $entries = TenantDatabase::table('journal_entries')->where('region', $region->name);
             if (Schema::hasTable('company_collection_deposits')
                 && Schema::hasColumn('company_collection_deposits', 'journal_entry_id')) {
                 $entries->whereNotIn(
                     'id',
-                    \App\Support\TenantDatabase::table('company_collection_deposits')
+                    TenantDatabase::table('company_collection_deposits')
                         ->select('journal_entry_id')
                         ->whereNotNull('journal_entry_id')
                 );
@@ -1496,7 +1592,7 @@ class AccountingController extends Controller
 
     public function deactivateRegion(int $id): JsonResponse
     {
-        \App\Support\TenantDatabase::table('regions')->where('id', $id)->update(['is_active' => false, 'updated_at' => now()]);
+        TenantDatabase::table('regions')->where('id', $id)->update(['is_active' => false, 'updated_at' => now()]);
         $this->audit(Auth::user()->name, 'تعطيل منطقة', (string) $id);
 
         return response()->json(['ok' => true]);
@@ -1504,7 +1600,7 @@ class AccountingController extends Controller
 
     public function activateRegion(int $id): JsonResponse
     {
-        \App\Support\TenantDatabase::table('regions')->where('id', $id)->update(['is_active' => true, 'updated_at' => now()]);
+        TenantDatabase::table('regions')->where('id', $id)->update(['is_active' => true, 'updated_at' => now()]);
         $this->audit(Auth::user()->name, 'تفعيل منطقة', (string) $id);
 
         return response()->json(['ok' => true]);
@@ -1512,18 +1608,18 @@ class AccountingController extends Controller
 
     public function deleteRegion(int $id): JsonResponse
     {
-        $region = \App\Support\TenantDatabase::table('regions')->find($id);
+        $region = TenantDatabase::table('regions')->find($id);
         abort_if(! $region, 404, 'المنطقة غير موجودة');
-        $count = \App\Support\TenantDatabase::table('journal_entries')->where('region', $region->name)->count()
-            + \App\Support\TenantDatabase::table('hotels')->where('region_id', $region->id)->count()
-            + \App\Support\TenantDatabase::table('trips')->where('region_id', $region->id)->count()
-            + \App\Support\TenantDatabase::table('boats')->where('region_id', $region->id)->count()
-            + \App\Support\TenantDatabase::table('vehicles')->where('region_id', $region->id)->count()
-            + \App\Support\TenantDatabase::table('staff_region_assignments')->where('region_id', $region->id)->count();
+        $count = TenantDatabase::table('journal_entries')->where('region', $region->name)->count()
+            + TenantDatabase::table('hotels')->where('region_id', $region->id)->count()
+            + TenantDatabase::table('trips')->where('region_id', $region->id)->count()
+            + TenantDatabase::table('boats')->where('region_id', $region->id)->count()
+            + TenantDatabase::table('vehicles')->where('region_id', $region->id)->count()
+            + TenantDatabase::table('staff_region_assignments')->where('region_id', $region->id)->count();
         if ($count > 0) {
             return response()->json(['error' => "لا يمكن الحذف — توجد {$count} ارتباطات بهذه المنطقة. أزل الارتباطات أو عطّل المنطقة بدلًا من الحذف"], 400);
         }
-        \App\Support\TenantDatabase::table('regions')->where('id', $id)->delete();
+        TenantDatabase::table('regions')->where('id', $id)->delete();
         $this->audit(Auth::user()->name, 'حذف منطقة', (string) $id);
 
         return response()->json(['ok' => true]);
@@ -1554,11 +1650,18 @@ class AccountingController extends Controller
                 }
                 if ($number === '' || $name === '') {
                     $errors[] = 'صف '.($index + 1).': اسم الحساب ورقم الحساب مطلوبان معًا — تم تخطيه';
+
                     continue;
                 }
-                $account = \App\Support\TenantDatabase::table('accounts')->where('acc_no', $number)->first();
+                $account = TenantDatabase::table('accounts')->where('acc_no', $number)->first();
+                if ($account && $this->isInventoryAccountingAccount((int) $account->id)) {
+                    $errors[] = 'صف '.($index + 1).': حساب مرتبط بحركات مخزون مثبتة؛ لا يمكن تعديله عبر استيراد دليل الحسابات';
+
+                    continue;
+                }
                 if ($account && $this->isSupplierAccountingAccount((int) $account->id)) {
                     $errors[] = 'صف '.($index + 1).': حساب مورد محمي؛ لا يمكن تعديله عبر استيراد دليل الحسابات';
+
                     continue;
                 }
                 $values = ['updated_at' => now()];
@@ -1575,10 +1678,10 @@ class AccountingController extends Controller
                     ];
                 }
                 if ($account) {
-                    \App\Support\TenantDatabase::table('accounts')->where('id', $account->id)->update($values);
+                    TenantDatabase::table('accounts')->where('id', $account->id)->update($values);
                     $updated++;
                 } else {
-                    \App\Support\TenantDatabase::table('accounts')->insert($values + ['acc_no' => $number, 'budget' => 0, 'created_at' => now()]);
+                    TenantDatabase::table('accounts')->insert($values + ['acc_no' => $number, 'budget' => 0, 'created_at' => now()]);
                     $added++;
                 }
             }
@@ -1622,6 +1725,7 @@ class AccountingController extends Controller
             }
             if ($debit < 0 || $credit < 0 || ($debit > 0 && $credit > 0) || ($debit == 0 && $credit == 0)) {
                 $errors[] = 'صف '.($index + 1).': قيمة المدين أو الدائن غير صالحة — تم تخطيه';
+
                 continue;
             }
             $movement = $this->normalizeCell($row[$headers['movement']] ?? '');
@@ -1661,18 +1765,25 @@ class AccountingController extends Controller
             foreach ($groups as $group) {
                 $lines = [];
                 $containsSupplierAccount = false;
+                $containsInventoryAccount = false;
                 foreach ($group['lines'] as $line) {
                     if ($line['acc_no'] === '') {
                         $errors[] = 'رقم الحركة '.$group['movement'].': سطر بدون رقم حساب — تم تخطيه';
+
                         continue;
                     }
-                    $account = \App\Support\TenantDatabase::table('accounts')->where('acc_no', $line['acc_no'])->first();
+                    if (Schema::hasTable('inventory_items') && $line['acc_no'] === '1301') {
+                        $containsInventoryAccount = true;
+
+                        break;
+                    }
+                    $account = TenantDatabase::table('accounts')->where('acc_no', $line['acc_no'])->first();
                     if ($account && $this->isSupplierAccountingAccount((int) $account->id)) {
                         $containsSupplierAccount = true;
                         break;
                     }
                     if (! $account) {
-                        $accountId = \App\Support\TenantDatabase::table('accounts')->insertGetId([
+                        $accountId = TenantDatabase::table('accounts')->insertGetId([
                             'acc_no' => $line['acc_no'],
                             'name' => $line['name'] ?: 'حساب مستورد '.$line['acc_no'],
                             'type' => '',
@@ -1687,12 +1798,19 @@ class AccountingController extends Controller
                     }
                     $lines[] = ['account_id' => $accountId, 'debit' => $line['debit'], 'credit' => $line['credit']];
                 }
+                if ($containsInventoryAccount) {
+                    $errors[] = 'رقم الحركة '.$group['movement'].': استخدم صفحة المخزون لترحيل حركات حساب 1301 — تم تخطي القيد';
+
+                    continue;
+                }
                 if ($containsSupplierAccount) {
                     $errors[] = 'رقم الحركة '.$group['movement'].': حساب مورد محمي؛ استخدم إجراء المورد المالي — تم تخطي القيد';
+
                     continue;
                 }
                 if (count($lines) < 2) {
                     $errors[] = 'رقم الحركة '.$group['movement'].': يحتاج القيد سطرين صالحين على الأقل — تم تخطيه';
+
                     continue;
                 }
                 $debitTotal = round(array_sum(array_column($lines, 'debit')), 2);
@@ -1705,16 +1823,16 @@ class AccountingController extends Controller
                 }
                 $movement = $group['movement'];
                 $suffix = 2;
-                while (\App\Support\TenantDatabase::table('journal_entries')->where('movement_no', $movement)->exists()) {
+                while (TenantDatabase::table('journal_entries')->where('movement_no', $movement)->exists()) {
                     $movement = $group['movement'].'-'.$suffix++;
                 }
-                $region = in_array($group['region'], \App\Support\TenantDatabase::table('regions')->where('is_active', true)->pluck('name')->all(), true)
+                $region = in_array($group['region'], TenantDatabase::table('regions')->where('is_active', true)->pluck('name')->all(), true)
                     ? $group['region']
                     : $fallbackRegion;
                 if ($group['region'] && $region !== $group['region']) {
                     $errors[] = 'رقم الحركة '.$movement.': المنطقة غير معروفة — استُخدمت المنطقة المختارة';
                 }
-                $entryId = \App\Support\TenantDatabase::table('journal_entries')->insertGetId([
+                $entryId = TenantDatabase::table('journal_entries')->insertGetId([
                     'movement_no' => $movement,
                     'entry_date' => $group['date'] ?: now()->toDateString(),
                     'description' => $group['description'],
@@ -1726,7 +1844,7 @@ class AccountingController extends Controller
                     'updated_at' => now(),
                 ]);
                 foreach ($lines as $line) {
-                    \App\Support\TenantDatabase::table('journal_lines')->insert($line + ['entry_id' => $entryId]);
+                    TenantDatabase::table('journal_lines')->insert($line + ['entry_id' => $entryId]);
                 }
                 $added++;
             }
@@ -1738,7 +1856,7 @@ class AccountingController extends Controller
 
     private function spreadsheetRows(string $path): array
     {
-        $reader = new Reader();
+        $reader = new Reader;
         $reader->open($path);
         $rows = [];
         try {
@@ -1821,7 +1939,7 @@ class AccountingController extends Controller
 
     public function exportAccounts()
     {
-        $accounts = \App\Support\TenantDatabase::table('accounts')->orderByRaw('CAST(acc_no AS UNSIGNED), acc_no')->get();
+        $accounts = TenantDatabase::table('accounts')->orderByRaw('CAST(acc_no AS UNSIGNED), acc_no')->get();
         $rows = $accounts->map(fn ($a) => [$a->acc_no, $a->name, $a->type, $a->opening_balance, $a->budget])->all();
         $rows[] = ['', 'الإجمالي', '', $accounts->sum('opening_balance'), $accounts->sum('budget')];
 
@@ -1830,13 +1948,13 @@ class AccountingController extends Controller
 
     public function exportJournal(Request $request)
     {
-        $query = \App\Support\TenantDatabase::table('journal_entries as je');
+        $query = TenantDatabase::table('journal_entries as je');
         $this->applyJournalFilters($query, $request);
         $entries = $query->orderBy('je.entry_date')->orderBy('je.id')->get();
         $rows = [];
         $debitTotal = $creditTotal = 0.0;
         foreach ($entries as $entry) {
-            $lines = \App\Support\TenantDatabase::table('journal_lines as jl')->join('accounts as a', 'a.id', '=', 'jl.account_id')->where('jl.entry_id', $entry->id)->orderBy('jl.id')->get();
+            $lines = TenantDatabase::table('journal_lines as jl')->join('accounts as a', 'a.id', '=', 'jl.account_id')->where('jl.entry_id', $entry->id)->orderBy('jl.id')->get();
             foreach ($lines as $line) {
                 $rows[] = [$entry->movement_no, $entry->entry_date, $line->acc_no, $line->name, $entry->description, $entry->region, $entry->entry_type, $entry->status === 'posted' ? 'مرحل' : 'مسودة', $line->debit, $line->credit];
                 $debitTotal += (float) $line->debit;
@@ -1920,7 +2038,7 @@ class AccountingController extends Controller
         if ($path === false) {
             throw new \RuntimeException('تعذر إنشاء ملف التصدير المؤقت');
         }
-        $writer = new Writer();
+        $writer = new Writer;
         $writer->openToFile($path);
         $sheet = $writer->getCurrentSheet();
         $sheet->setName(mb_substr($sheetName, 0, 31));
@@ -1933,7 +2051,7 @@ class AccountingController extends Controller
         foreach ($subtitles as $subtitle) {
             $writer->addRow(Row::fromValues([$subtitle]));
         }
-        $writer->addRow(Row::fromValues($headers, (new Style())->setFontBold()));
+        $writer->addRow(Row::fromValues($headers, (new Style)->setFontBold()));
         foreach ($rows as $row) {
             $writer->addRow(Row::fromValues(array_values($row)));
         }
@@ -1984,6 +2102,7 @@ class AccountingController extends Controller
         $path = $this->backupStoragePath($name);
         abort_unless(Storage::disk('local')->exists($path), 404);
         $snapshot = $this->decodeBackupSnapshot(Storage::disk('local')->get($path));
+        $this->validateSnapshotForRestore($snapshot);
         $this->storeBackup('auto-'.now()->format('Y-m-d_His').'.json');
         $this->restoreSnapshot($snapshot);
         $this->audit(Auth::user()->name, 'استعادة نسخة احتياطية', $name);
@@ -1997,6 +2116,7 @@ class AccountingController extends Controller
         $request->validate(['file' => ['required', 'file', 'mimes:json,txt', 'max:51200']]);
         $contents = file_get_contents($request->file('file')->getRealPath());
         $snapshot = $this->decodeBackupSnapshot($contents);
+        $this->validateSnapshotForRestore($snapshot);
         $this->storeBackup('auto-'.now()->format('Y-m-d_His').'.json');
         $this->restoreSnapshot($snapshot);
         $this->audit(Auth::user()->name, 'استعادة نسخة من ملف مرفوع', $request->file('file')->getClientOriginalName());
@@ -2022,14 +2142,50 @@ class AccountingController extends Controller
     private function storeBackup(string $name): void
     {
         $directory = $this->tenantBackupDirectory();
-        $snapshot = ['format' => 'smartaccounting-mysql-v1', 'created_at' => now()->toIso8601String(), 'tables' => []];
+        $hasInventoryItemsTable = Schema::hasTable('inventory_items');
+        $hasInventoryMovementsTable = Schema::hasTable('inventory_movements');
+        if ($hasInventoryItemsTable !== $hasInventoryMovementsTable) {
+            throw new \RuntimeException('Inventory backup schema is incomplete.');
+        }
+        $inventorySchemaReady = $hasInventoryItemsTable && $hasInventoryMovementsTable;
+        $snapshot = [
+            'format' => $inventorySchemaReady
+                ? self::BACKUP_FORMAT_V3
+                : ($this->operationCostBackupSchemaReady()
+                    ? self::BACKUP_FORMAT_V2
+                    : self::BACKUP_FORMAT_V1),
+            'created_at' => now()->toIso8601String(),
+            'tables' => [],
+        ];
         foreach (self::BACKUP_TABLES as $table) {
-            if (in_array($table, ['company_collection_deposits', 'suppliers', 'supplier_transactions'], true)
+            if (in_array($table, [
+                'company_collection_deposits',
+                'suppliers',
+                'supplier_transactions',
+                'inventory_items',
+                'inventory_movements',
+            ], true)
                 && ! Schema::hasTable($table)) {
                 $snapshot['tables'][$table] = [];
+
                 continue;
             }
-            $snapshot['tables'][$table] = \App\Support\TenantDatabase::table($table)->get()->map(fn ($row) => (array) $row)->all();
+            $snapshot['tables'][$table] = TenantDatabase::table($table)->get()->map(fn ($row) => (array) $row)->all();
+        }
+        if (in_array($snapshot['format'], [self::BACKUP_FORMAT_V2, self::BACKUP_FORMAT_V3], true)
+            && Schema::hasTable('operations')
+            && Schema::hasColumn('operations', 'accounting_entry_id')) {
+            $snapshot['operation_links'] = TenantDatabase::table('operations')
+                ->whereNotNull('accounting_entry_id')
+                ->get(['id', 'tenant_id', 'accounting_entry_id'])
+                ->map(fn ($operation): array => [
+                    'id' => (int) $operation->id,
+                    'tenant_id' => (int) $operation->tenant_id,
+                    'accounting_entry_id' => (int) $operation->accounting_entry_id,
+                ])
+                ->all();
+        } elseif ($snapshot['format'] === self::BACKUP_FORMAT_V3) {
+            $snapshot['operation_links'] = [];
         }
         Storage::disk('local')->put($directory.'/'.$name, json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         $files = collect(Storage::disk('local')->files($directory))
@@ -2041,7 +2197,7 @@ class AccountingController extends Controller
         }
     }
 
-    private function assertSupplierBackupCompatible(array $tables): void
+    private function assertSupplierBackupCompatible(array $tables, string $format): void
     {
         $tenantId = TenantContext::id();
         if (! Schema::hasTable('supplier_transactions')) {
@@ -2057,14 +2213,54 @@ class AccountingController extends Controller
 
             return;
         }
+        foreach (['accounts', 'suppliers', 'supplier_transactions', 'journal_entries', 'journal_lines'] as $table) {
+            $ids = collect($tables[$table])->pluck('id');
+            if ($ids->count() !== $ids->unique()->count()) {
+                throw ValidationException::withMessages([
+                    'file' => "تحتوي النسخة على معرفات مكررة في جدول {$table}.",
+                ]);
+            }
+        }
         $accountRows = collect($tables['accounts'])->keyBy(fn (array $row): int => (int) $row['id']);
         $supplierRows = collect($tables['suppliers'])->keyBy(fn (array $row): int => (int) $row['id']);
         $transactionRows = collect($tables['supplier_transactions'])->keyBy(fn (array $row): int => (int) $row['id']);
         $entryRows = collect($tables['journal_entries'])->keyBy(fn (array $row): int => (int) $row['id']);
         $linesByEntry = collect($tables['journal_lines'])->groupBy(fn (array $row): int => (int) $row['entry_id']);
         $linkedAccountIds = [];
+        $requestKeys = [];
+        $journalEntryIds = [];
+        $reversedTransactionIds = [];
+        $operationAssignmentIds = [];
+        $postingRowsBySupplier = [];
+        $openingSuppliers = [];
+        $referenceKeys = [];
+        $hasLinkedSuppliers = $supplierRows->contains(fn (array $supplier): bool => ! empty($supplier['account_id']));
+        if ($hasLinkedSuppliers || $transactionRows->isNotEmpty()) {
+            $parents = $accountRows->filter(fn (array $account): bool => (string) ($account['acc_no'] ?? '') === '2101'
+            );
+            $payablesParent = $parents->count() === 1 ? $parents->first() : null;
+            $hasConflictingParentMarker = $accountRows->contains(fn (array $account): bool => (bool) ($account['is_supplier_payables_parent'] ?? false)
+                && (! $payablesParent || (int) $account['id'] !== (int) $payablesParent['id'])
+            );
+            if (! $payablesParent
+                || (string) ($payablesParent['name'] ?? '') !== 'الموردون (الدائنون)'
+                || (string) ($payablesParent['type'] ?? '') !== 'خصوم'
+                || ! (bool) ($payablesParent['is_active'] ?? false)
+                || ! empty($payablesParent['parent_account_id'])
+                || $hasConflictingParentMarker) {
+                throw ValidationException::withMessages([
+                    'file' => 'تتطلب استعادة محاسبة الموردين حساب 2101 النشط «الموردون (الدائنون)» كحساب أب وحيد.',
+                ]);
+            }
+            $payablesParentId = (int) $payablesParent['id'];
+        } else {
+            $payablesParentId = null;
+        }
 
         foreach ($accountRows as $account) {
+            if ((int) ($account['tenant_id'] ?? 0) !== $tenantId) {
+                throw ValidationException::withMessages(['file' => 'تحتوي النسخة على حساب لا يتبع الشركة الحالية.']);
+            }
             if (! empty($account['parent_account_id'])) {
                 $parent = $accountRows->get((int) $account['parent_account_id']);
                 if (! $parent || (int) ($parent['tenant_id'] ?? 0) !== $tenantId) {
@@ -2074,6 +2270,9 @@ class AccountingController extends Controller
         }
 
         foreach ($supplierRows as $supplier) {
+            if ((int) ($supplier['tenant_id'] ?? 0) !== $tenantId) {
+                throw ValidationException::withMessages(['file' => 'تحتوي النسخة على مورد لا يتبع الشركة الحالية.']);
+            }
             $accountId = (int) ($supplier['account_id'] ?? 0);
             if ($accountId === 0) {
                 continue;
@@ -2087,7 +2286,7 @@ class AccountingController extends Controller
                 throw ValidationException::withMessages(['file' => 'رابط حساب المورد في النسخة غير صالح أو مكرر.']);
             }
             $parent = $accountRows->get((int) ($account['parent_account_id'] ?? 0));
-            if (! $parent || ! (bool) ($parent['is_supplier_payables_parent'] ?? false)) {
+            if (! $parent || (int) $parent['id'] !== $payablesParentId) {
                 throw ValidationException::withMessages(['file' => 'حساب المورد في النسخة لا يتبع حساب ذمم الموردين.']);
             }
             $linkedAccountIds[$accountId] = (int) $supplier['id'];
@@ -2109,19 +2308,19 @@ class AccountingController extends Controller
             }
         }
 
-        $currentTransactions = TenantDatabase::table('supplier_transactions')->get()->keyBy('id');
+        $currentTransactions = TenantDatabase::table('supplier_transactions')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+        $supplierTransactionColumns = Schema::getColumnListing('supplier_transactions');
         foreach ($currentTransactions as $currentTransaction) {
             $backupTransaction = $transactionRows->get((int) $currentTransaction->id);
             if (! $backupTransaction
-                || (int) $backupTransaction['journal_entry_id'] !== (int) $currentTransaction->journal_entry_id
-                || (int) $backupTransaction['supplier_id'] !== (int) $currentTransaction->supplier_id
-                || (int) ($backupTransaction['counterpart_account_id'] ?? 0) !== (int) $currentTransaction->counterpart_account_id
-                || (int) ($backupTransaction['currency_id'] ?? 0) !== (int) $currentTransaction->currency_id
-                || (int) ($backupTransaction['reversal_of_id'] ?? 0) !== (int) ($currentTransaction->reversal_of_id ?? 0)
-                || $backupTransaction['request_hash'] !== $currentTransaction->request_hash
-                || $backupTransaction['transaction_type'] !== $currentTransaction->transaction_type
-                || ($backupTransaction['reference_number'] ?? null) !== ($currentTransaction->reference_number ?? null)
-                || ($backupTransaction['notes'] ?? null) !== ($currentTransaction->notes ?? null)) {
+                || ! $this->backupRowMatchesDatabaseRow(
+                    $backupTransaction,
+                    $currentTransaction,
+                    $supplierTransactionColumns,
+                )) {
                 throw ValidationException::withMessages([
                     'file' => 'لا يمكن استعادة نسخة تحذف أو تغيّر حركة مورد مالية موجودة.',
                 ]);
@@ -2129,6 +2328,11 @@ class AccountingController extends Controller
         }
 
         $egpId = (int) DB::table('currencies')->where('code', 'EGP')->value('id');
+        $activeRegions = collect($tables['regions'])
+            ->filter(fn (array $region): bool => (int) ($region['tenant_id'] ?? 0) === $tenantId
+                && (bool) ($region['is_active'] ?? false))
+            ->pluck('name')
+            ->all();
         foreach ($transactionRows as $transaction) {
             $supplier = $supplierRows->get((int) $transaction['supplier_id']);
             $entry = $entryRows->get((int) $transaction['journal_entry_id']);
@@ -2137,18 +2341,23 @@ class AccountingController extends Controller
                 || ! $entry
                 || (int) ($transaction['tenant_id'] ?? 0) !== $tenantId
                 || (int) ($transaction['currency_id'] ?? 0) !== $egpId
+                || (int) ($entry['tenant_id'] ?? 0) !== $tenantId
                 || ($entry['status'] ?? null) !== 'posted'
+                || ! in_array((string) ($entry['region'] ?? ''), $activeRegions, true)
                 || $lines->count() !== 2
                 || $lines->pluck('account_id')->unique()->count() !== 2) {
                 throw ValidationException::withMessages(['file' => 'تحتوي النسخة على حركة مورد أو قيد غير مكتمل.']);
             }
             $supplierAccountId = (int) ($supplier['account_id'] ?? 0);
+            $supplierAccount = $accountRows->get($supplierAccountId);
+            if (! $supplierAccount || ! (bool) ($supplierAccount['is_active'] ?? false)) {
+                throw ValidationException::withMessages(['file' => 'حساب المورد في النسخة غير نشط أو غير موجود.']);
+            }
             $supplierLine = $lines->first(fn (array $line): bool => (int) $line['account_id'] === $supplierAccountId);
             $counterpartLine = $lines->first(fn (array $line): bool => (int) $line['account_id'] === (int) $transaction['counterpart_account_id']);
             $debit = round($lines->sum(fn (array $line): float => (float) $line['debit']), 2);
             $credit = round($lines->sum(fn (array $line): float => (float) $line['credit']), 2);
-            $invalidLine = $lines->contains(fn (array $line): bool =>
-                (float) $line['debit'] < 0
+            $invalidLine = $lines->contains(fn (array $line): bool => (float) $line['debit'] < 0
                 || (float) $line['credit'] < 0
                 || ((float) $line['debit'] > 0 && (float) $line['credit'] > 0)
                 || ((float) $line['debit'] === 0.0 && (float) $line['credit'] === 0.0)
@@ -2163,11 +2372,80 @@ class AccountingController extends Controller
                 || $debit <= 0 || abs($debit - $credit) > 0.004) {
                 throw ValidationException::withMessages(['file' => 'قيد مورد في النسخة غير متوازن أو لا يطابق حساب المورد.']);
             }
+            if ($transaction['transaction_type'] === 'opening') {
+                if ((int) ($transaction['opening_supplier_id'] ?? 0) !== (int) $supplier['id']
+                    || isset($openingSuppliers[(int) $supplier['id']])) {
+                    throw ValidationException::withMessages([
+                        'file' => 'الرصيد الافتتاحي في النسخة مكرر أو لا يطابق المورد.',
+                    ]);
+                }
+                $openingSuppliers[(int) $supplier['id']] = true;
+            } elseif (! empty($transaction['opening_supplier_id'])) {
+                throw ValidationException::withMessages([
+                    'file' => 'تم ربط حركة غير افتتاحية برصيد افتتاحي غير صالح.',
+                ]);
+            }
+            $reference = $transaction['reference_number'] ?? null;
+            if ($reference !== null) {
+                $referenceKey = implode('|', [
+                    (int) $supplier['id'],
+                    (string) $transaction['transaction_type'],
+                    (string) $reference,
+                ]);
+                if (isset($referenceKeys[$referenceKey])) {
+                    throw ValidationException::withMessages([
+                        'file' => 'تحتوي النسخة على رقم مرجع مكرر لحركة مورد.',
+                    ]);
+                }
+                $referenceKeys[$referenceKey] = true;
+            }
             foreach ($lines as $line) {
-                if (! $accountRows->has((int) $line['account_id'])) {
+                if (! $accountRows->has((int) $line['account_id'])
+                    || (int) ($line['tenant_id'] ?? 0) !== $tenantId) {
                     throw ValidationException::withMessages(['file' => 'قيد مورد في النسخة يشير إلى حساب غير موجود.']);
                 }
             }
+            $counterpartAccount = $accountRows->get((int) $transaction['counterpart_account_id']);
+            $eligibilityType = (string) $transaction['transaction_type'];
+            if ($eligibilityType === 'reversal') {
+                $original = $transactionRows->get((int) ($transaction['reversal_of_id'] ?? 0));
+                $eligibilityType = (string) ($original['transaction_type'] ?? '');
+                if ($eligibilityType === 'adjustment') {
+                    $originalSupplierAccountId = (int) ($supplierRows->get((int) ($original['supplier_id'] ?? 0))['account_id'] ?? 0);
+                    $originalSupplierLine = $linesByEntry
+                        ->get((int) ($original['journal_entry_id'] ?? 0), collect())
+                        ->first(fn (array $line): bool => (int) $line['account_id'] === $originalSupplierAccountId);
+                    $eligibilityType = (float) ($originalSupplierLine['debit'] ?? 0) > 0
+                        ? 'adjustment_decrease'
+                        : 'adjustment_increase';
+                }
+            } elseif ($eligibilityType === 'adjustment') {
+                $eligibilityType = (float) ($supplierLine['debit'] ?? 0) > 0
+                    ? 'adjustment_decrease'
+                    : 'adjustment_increase';
+            }
+            if (! $counterpartAccount
+                || ! $this->backupCounterpartIsEligible($counterpartAccount, $eligibilityType)) {
+                throw ValidationException::withMessages([
+                    'file' => 'الحساب المقابل لحركة المورد في النسخة غير نشط أو غير مؤهل لنوع الحركة.',
+                ]);
+            }
+            $requestKey = (string) ($transaction['request_key'] ?? '');
+            $entryId = (int) $transaction['journal_entry_id'];
+            if ($requestKey === '' || isset($requestKeys[$requestKey]) || isset($journalEntryIds[$entryId])) {
+                throw ValidationException::withMessages([
+                    'file' => 'تحتوي النسخة على مفتاح طلب أو قيد مكرر لحركة مورد.',
+                ]);
+            }
+            $requestKeys[$requestKey] = true;
+            $journalEntryIds[$entryId] = true;
+            $postingRowsBySupplier[(int) $supplier['id']][] = [
+                'entry_id' => $entryId,
+                'type' => (string) $transaction['transaction_type'],
+                'debit_cents' => $this->backupAmountToCents($supplierLine['debit']),
+                'credit_cents' => $this->backupAmountToCents($supplierLine['credit']),
+            ];
+
             if (! empty($transaction['reversal_of_id'])) {
                 $original = $transactionRows->get((int) $transaction['reversal_of_id']);
                 $originalLines = $original
@@ -2188,9 +2466,48 @@ class AccountingController extends Controller
                 if (! $original
                     || (int) $original['supplier_id'] !== (int) $transaction['supplier_id']
                     || $transaction['transaction_type'] !== 'reversal'
+                || isset($reversedTransactionIds[(int) $transaction['reversal_of_id']])
                     || $originalLines !== $reversalLines) {
                     throw ValidationException::withMessages(['file' => 'مرجع عكس قيد المورد في النسخة غير صالح.']);
                 }
+                $reversedTransactionIds[(int) $transaction['reversal_of_id']] = true;
+            } elseif ($transaction['transaction_type'] === 'reversal') {
+                throw ValidationException::withMessages(['file' => 'قيد العكس في النسخة لا يحتوي مرجع الحركة الأصلية.']);
+            }
+
+            $this->assertBackupOperationCostTransaction(
+                $transaction,
+                $supplier,
+                $entry,
+                $counterpartAccount,
+                $lines,
+                $entryRows,
+                $linesByEntry,
+                $accountRows,
+                $format,
+                $tenantId,
+                $operationAssignmentIds,
+            );
+        }
+        foreach ($postingRowsBySupplier as $supplierTransactions) {
+            usort($supplierTransactions, fn (array $left, array $right): int => $left['entry_id'] <=> $right['entry_id']);
+            $payableCents = 0;
+            $hasPriorActivity = false;
+            foreach ($supplierTransactions as $supplierTransaction) {
+                $type = $supplierTransaction['type'];
+                if ($type === 'opening' && $hasPriorActivity) {
+                    throw ValidationException::withMessages([
+                        'file' => 'يجب أن يسبق الرصيد الافتتاحي جميع الحركات المالية للمورد.',
+                    ]);
+                }
+                if (in_array($type, ['payment', 'adjustment'], true)
+                    && $supplierTransaction['debit_cents'] > $payableCents) {
+                    throw ValidationException::withMessages([
+                        'file' => 'تحتوي النسخة على سداد أو تخفيض يتجاوز الرصيد المستحق المتاح.',
+                    ]);
+                }
+                $payableCents += $supplierTransaction['credit_cents'] - $supplierTransaction['debit_cents'];
+                $hasPriorActivity = true;
             }
         }
 
@@ -2199,37 +2516,326 @@ class AccountingController extends Controller
             $backupEntryIds = $currentEntryIds->all();
             $currentEntries = TenantDatabase::table('journal_entries')
                 ->whereIn('id', $backupEntryIds)
-                ->get(['id', 'movement_no', 'entry_date', 'description', 'region', 'status', 'entry_type'])
+                ->get()
                 ->keyBy('id');
             $currentLines = TenantDatabase::table('journal_lines')
                 ->whereIn('entry_id', $backupEntryIds)
-                ->get(['entry_id', 'account_id', 'debit', 'credit'])
+                ->get()
                 ->groupBy('entry_id');
+            $journalEntryColumns = Schema::getColumnListing('journal_entries');
+            $journalLineColumns = Schema::getColumnListing('journal_lines');
             foreach ($currentEntryIds as $entryId) {
                 $liveEntry = $currentEntries->get($entryId);
                 $backupEntry = $entryRows->get($entryId);
-                $liveLines = $currentLines->get($entryId, collect())
-                    ->map(fn ($line): array => [(int) $line->account_id, number_format((float) $line->debit, 2, '.', ''), number_format((float) $line->credit, 2, '.', '')])
-                    ->sortBy(fn (array $line): string => implode('|', $line))
-                    ->values()->all();
-                $backupLines = $linesByEntry->get($entryId, collect())
-                    ->map(fn (array $line): array => [(int) $line['account_id'], number_format((float) $line['debit'], 2, '.', ''), number_format((float) $line['credit'], 2, '.', '')])
-                    ->sortBy(fn (array $line): string => implode('|', $line))
-                    ->values()->all();
+                $liveLines = $currentLines->get($entryId, collect())->keyBy('id');
+                $backupLines = $linesByEntry->get($entryId, collect())->keyBy('id');
                 if (! $liveEntry || ! $backupEntry
-                    || $liveEntry->movement_no !== $backupEntry['movement_no']
-                    || $liveEntry->entry_date !== $backupEntry['entry_date']
-                    || $liveEntry->status !== $backupEntry['status']
-                    || $liveEntry->description !== $backupEntry['description']
-                    || $liveEntry->region !== $backupEntry['region']
-                    || $liveEntry->entry_type !== $backupEntry['entry_type']
-                    || $liveLines !== $backupLines) {
+                    || ! $this->backupRowMatchesDatabaseRow($backupEntry, $liveEntry, $journalEntryColumns)
+                    || $liveLines->keys()->sort()->values()->all() !== $backupLines->keys()->sort()->values()->all()) {
                     throw ValidationException::withMessages([
                         'file' => 'لا يمكن استعادة نسخة تغيّر القيد أو أسطره المرتبطة بحركة مورد حالية.',
                     ]);
                 }
+                foreach ($liveLines as $lineId => $liveLine) {
+                    $backupLine = $backupLines->get($lineId);
+                    if (! $backupLine
+                        || ! $this->backupRowMatchesDatabaseRow($backupLine, $liveLine, $journalLineColumns)) {
+                        throw ValidationException::withMessages([
+                            'file' => 'لا يمكن استعادة نسخة تغيّر القيد أو أسطره المرتبطة بحركة مورد حالية.',
+                        ]);
+                    }
+                }
             }
         }
+    }
+
+    private function backupRowMatchesDatabaseRow(array $backupRow, object $liveRow, array $columns): bool
+    {
+        foreach ($columns as $column) {
+            $backupValue = $backupRow[$column] ?? null;
+            $liveValue = $liveRow->{$column} ?? null;
+            if ($backupValue === null || $liveValue === null) {
+                if ($backupValue !== $liveValue) {
+                    return false;
+                }
+
+                continue;
+            }
+            if (is_numeric($backupValue) && is_numeric($liveValue)) {
+                if ((float) $backupValue !== (float) $liveValue) {
+                    return false;
+                }
+
+                continue;
+            }
+            if ((string) $backupValue !== (string) $liveValue) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function operationCostTransactionColumns(): array
+    {
+        return [
+            'source_operation_id',
+            'source_assignment_id',
+            'operation_journal_entry_id',
+            'operation_reference',
+            'supplier_name_snapshot',
+            'resource_type',
+            'resource_id',
+            'resource_name_snapshot',
+            'resource_code_snapshot',
+            'resource_ownership_snapshot',
+            'cost_mode',
+            'participant_count',
+            'unit_cost',
+            'total_cost',
+            'expense_account_id',
+        ];
+    }
+
+    private function operationCostBackupSchemaReady(): bool
+    {
+        if (! Schema::hasTable('supplier_transactions')
+            || ! Schema::hasTable('operations')
+            || ! Schema::hasTable('operation_assignments')
+            || ! Schema::hasTable('boats')
+            || ! Schema::hasTable('vehicles')) {
+            return false;
+        }
+
+        foreach ($this->operationCostTransactionColumns() as $column) {
+            if (! Schema::hasColumn('supplier_transactions', $column)) {
+                return false;
+            }
+        }
+
+        return Schema::hasColumn('operations', 'accounting_entry_id');
+    }
+
+    private function snapshotContainsOperationCostData(array $transactions): bool
+    {
+        $columns = $this->operationCostTransactionColumns();
+
+        return collect($transactions)->contains(function (array $transaction) use ($columns): bool {
+            foreach ($columns as $column) {
+                if (array_key_exists($column, $transaction) && $transaction[$column] !== null && $transaction[$column] !== '') {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    private function backupCounterpartIsEligible(array $account, string $transactionType): bool
+    {
+        if (! (bool) ($account['is_active'] ?? false)
+            || (bool) ($account['is_supplier_account'] ?? false)
+            || (bool) ($account['is_supplier_payables_parent'] ?? false)) {
+            return false;
+        }
+
+        $accountNumber = (string) ($account['acc_no'] ?? '');
+        if ($accountNumber === '1201'
+            || str_starts_with($accountNumber, 'COM-')
+            || str_starts_with($accountNumber, 'EMP-')) {
+            return false;
+        }
+
+        return match ($transactionType) {
+            'liability' => in_array($account['type'] ?? null, ['أصول', 'مصروفات'], true),
+            'opening' => ($account['type'] ?? null) === 'حقوق ملكية',
+            'payment' => ($account['type'] ?? null) === 'أصول' && (bool) ($account['is_cashbox'] ?? false),
+            'adjustment_increase' => in_array($account['type'] ?? null, ['أصول', 'مصروفات'], true),
+            'adjustment_decrease' => in_array($account['type'] ?? null, ['أصول', 'مصروفات', 'إيرادات'], true),
+            default => false,
+        };
+    }
+
+    private function assertBackupOperationCostTransaction(
+        array $transaction,
+        array $supplier,
+        array $supplierEntry,
+        array $counterpartAccount,
+        $supplierLines,
+        $entryRows,
+        $linesByEntry,
+        $accountRows,
+        string $format,
+        int $tenantId,
+        array &$operationAssignmentIds,
+    ): void {
+        $columns = $this->operationCostTransactionColumns();
+        $hasOperationData = false;
+        foreach ($columns as $column) {
+            $hasOperationData = $hasOperationData
+                || (array_key_exists($column, $transaction)
+                    && $transaction[$column] !== null
+                    && $transaction[$column] !== '');
+        }
+        if (! $hasOperationData) {
+            return;
+        }
+        if (! in_array($format, [self::BACKUP_FORMAT_V2, self::BACKUP_FORMAT_V3], true)
+            || ! $this->operationCostBackupSchemaReady()) {
+            throw ValidationException::withMessages([
+                'file' => 'لا يمكن استعادة تكلفة عملية دون نسخة محاسبية متوافقة ومخطط البيانات الكامل.',
+            ]);
+        }
+        foreach (array_diff($columns, ['resource_code_snapshot']) as $column) {
+            if (! array_key_exists($column, $transaction) || $transaction[$column] === null || $transaction[$column] === '') {
+                throw ValidationException::withMessages([
+                    'file' => 'تحتوي النسخة على لقطة تكلفة عملية ناقصة.',
+                ]);
+            }
+        }
+
+        $operationId = filter_var($transaction['source_operation_id'], FILTER_VALIDATE_INT);
+        $assignmentId = filter_var($transaction['source_assignment_id'], FILTER_VALIDATE_INT);
+        $operationEntryId = filter_var($transaction['operation_journal_entry_id'], FILTER_VALIDATE_INT);
+        $resourceId = filter_var($transaction['resource_id'], FILTER_VALIDATE_INT);
+        $participantCount = filter_var($transaction['participant_count'], FILTER_VALIDATE_INT);
+        $unitCents = $this->backupAmountToCents($transaction['unit_cost']);
+        $totalCents = $this->backupAmountToCents($transaction['total_cost']);
+        $costMode = (string) $transaction['cost_mode'];
+        $resourceType = (string) $transaction['resource_type'];
+        $expenseAccountId = (int) $transaction['expense_account_id'];
+        $supplierLine = $supplierLines->first(
+            fn (array $line): bool => (int) $line['account_id'] === (int) ($supplier['account_id'] ?? 0)
+        );
+        $counterpartLine = $supplierLines->first(
+            fn (array $line): bool => (int) $line['account_id'] === $expenseAccountId
+        );
+        $lineAmountCents = $counterpartLine
+            ? $this->backupAmountToCents($counterpartLine['debit'] ?? 0)
+                + $this->backupAmountToCents($counterpartLine['credit'] ?? 0)
+            : 0;
+        $expectedTotalCents = $costMode === 'fixed'
+            ? $unitCents
+            : ($costMode === 'per_participant' && $participantCount !== false
+                ? $unitCents * $participantCount
+                : -1);
+
+        if ($transaction['transaction_type'] !== 'liability'
+            || ! empty($transaction['reversal_of_id'])
+            || $operationId === false || $operationId < 1
+            || $assignmentId === false || $assignmentId < 1
+            || $operationEntryId === false || $operationEntryId < 1
+            || $resourceId === false || $resourceId < 1
+            || $participantCount === false || $participantCount < 0
+            || $unitCents <= 0 || $totalCents <= 0
+            || $expectedTotalCents !== $totalCents
+            || $lineAmountCents !== $totalCents
+            || ! $supplierLine
+            || (int) ($transaction['counterpart_account_id'] ?? 0) !== $expenseAccountId
+            || (int) ($counterpartAccount['id'] ?? 0) !== $expenseAccountId
+            || ($counterpartAccount['type'] ?? null) !== 'مصروفات'
+            || (bool) ($counterpartAccount['is_cashbox'] ?? false)
+            || ! in_array($resourceType, ['boat', 'vehicle'], true)
+            || (string) $transaction['resource_ownership_snapshot'] !== 'external'
+            || trim((string) $transaction['supplier_name_snapshot']) === ''
+            || trim((string) $transaction['resource_name_snapshot']) === ''
+            || (string) $transaction['operation_reference'] !== 'OPS-'.$operationId
+            || ($costMode === 'per_participant' && $participantCount < 1)
+            || ! in_array($costMode, ['fixed', 'per_participant'], true)) {
+            throw ValidationException::withMessages([
+                'file' => 'قيم أو حسابات لقطة تكلفة العملية في النسخة غير متوافقة.',
+            ]);
+        }
+        if (isset($operationAssignmentIds[$assignmentId])) {
+            throw ValidationException::withMessages([
+                'file' => 'تحتوي النسخة على أكثر من حركة تكلفة للتكليف نفسه.',
+            ]);
+        }
+        $operationAssignmentIds[$assignmentId] = true;
+
+        $operation = DB::table('operations')
+            ->where('tenant_id', $tenantId)
+            ->where('id', $operationId)
+            ->first(['id', 'tenant_id', 'accounting_entry_id']);
+        $assignment = DB::table('operation_assignments')
+            ->where('tenant_id', $tenantId)
+            ->where('id', $assignmentId)
+            ->first(['id', 'tenant_id', 'operation_id', 'type', 'resource_id']);
+        $resourceTable = $resourceType === 'boat' ? 'boats' : 'vehicles';
+        $resource = DB::table($resourceTable)
+            ->where('tenant_id', $tenantId)
+            ->where('id', $resourceId)
+            ->first(['id', 'tenant_id']);
+        $operationEntry = DB::table('journal_entries')
+            ->where('tenant_id', $tenantId)
+            ->where('id', $operationEntryId)
+            ->first(['id', 'tenant_id', 'movement_no', 'entry_date', 'description', 'region', 'status', 'entry_type']);
+        $snapshotOperationEntry = $entryRows->get($operationEntryId);
+        $snapshotOperationLines = $linesByEntry->get($operationEntryId, collect());
+        $operationDebit = round($snapshotOperationLines->sum(fn (array $line): float => (float) $line['debit']), 2);
+        $operationCredit = round($snapshotOperationLines->sum(fn (array $line): float => (float) $line['credit']), 2);
+        $invalidOperationLine = $snapshotOperationLines->contains(fn (array $line): bool => (int) ($line['tenant_id'] ?? 0) !== $tenantId
+            || ! $accountRows->has((int) $line['account_id'])
+            || (float) $line['debit'] < 0
+            || (float) $line['credit'] < 0
+            || ((float) $line['debit'] > 0 && (float) $line['credit'] > 0)
+            || ((float) $line['debit'] === 0.0 && (float) $line['credit'] === 0.0)
+        );
+        $currentOperationLines = DB::table('journal_lines')
+            ->where('tenant_id', $tenantId)
+            ->where('entry_id', $operationEntryId)
+            ->get(['account_id', 'debit', 'credit'])
+            ->map(fn ($line): array => [
+                (int) $line->account_id,
+                number_format((float) $line->debit, 2, '.', ''),
+                number_format((float) $line->credit, 2, '.', ''),
+            ])
+            ->sortBy(fn (array $line): string => implode('|', $line))
+            ->values()
+            ->all();
+        $backupOperationLines = $snapshotOperationLines
+            ->map(fn (array $line): array => [
+                (int) $line['account_id'],
+                number_format((float) $line['debit'], 2, '.', ''),
+                number_format((float) $line['credit'], 2, '.', ''),
+            ])
+            ->sortBy(fn (array $line): string => implode('|', $line))
+            ->values()
+            ->all();
+        if (! $operation || ! $assignment || ! $resource || ! $operationEntry
+            || (int) $operation->accounting_entry_id !== $operationEntryId
+            || (int) $assignment->operation_id !== $operationId
+            || (string) $assignment->type !== $resourceType
+            || (int) $assignment->resource_id !== $resourceId
+            || $operationEntry->movement_no !== 'OPS-'.$operationId
+            || $operationEntry->status !== 'posted'
+            || ! $snapshotOperationEntry
+            || (int) ($snapshotOperationEntry['tenant_id'] ?? 0) !== $tenantId
+            || ($snapshotOperationEntry['movement_no'] ?? null) !== $operationEntry->movement_no
+            || ($snapshotOperationEntry['entry_date'] ?? null) !== $operationEntry->entry_date
+            || ($snapshotOperationEntry['description'] ?? null) !== $operationEntry->description
+            || ($snapshotOperationEntry['region'] ?? null) !== $operationEntry->region
+            || ($snapshotOperationEntry['status'] ?? null) !== 'posted'
+            || ($snapshotOperationEntry['entry_type'] ?? null) !== $operationEntry->entry_type
+            || $snapshotOperationLines->count() < 2
+            || $invalidOperationLine
+            || $operationDebit <= 0
+            || abs($operationDebit - $operationCredit) > 0.004
+            || $backupOperationLines !== $currentOperationLines
+            || $supplierEntry['status'] !== 'posted') {
+            throw ValidationException::withMessages([
+                'file' => 'مرجع العملية أو المورد أو المورد الخارجي في النسخة لا يطابق سجلات الشركة الحالية.',
+            ]);
+        }
+    }
+
+    private function backupAmountToCents(mixed $value): int
+    {
+        if (! is_numeric($value) || ! is_finite((float) $value)) {
+            return -1;
+        }
+
+        return (int) round((float) $value * 100);
     }
 
     private function decodeBackupSnapshot(string $contents): array
@@ -2239,8 +2845,50 @@ class AccountingController extends Controller
         } catch (\JsonException $exception) {
             throw ValidationException::withMessages(['file' => 'ملف النسخة غير صالح أو تالف']);
         }
-        if (($snapshot['format'] ?? null) !== 'smartaccounting-mysql-v1' || ! is_array($snapshot['tables'] ?? null)) {
+        $format = $snapshot['format'] ?? null;
+        if (! in_array($format, [self::BACKUP_FORMAT_V1, self::BACKUP_FORMAT_V2, self::BACKUP_FORMAT_V3], true)
+            || ! is_array($snapshot['tables'] ?? null)) {
             throw ValidationException::withMessages(['file' => 'تنسيق النسخة غير مدعوم']);
+        }
+        if ($format === self::BACKUP_FORMAT_V2 && ! $this->operationCostBackupSchemaReady()) {
+            throw ValidationException::withMessages([
+                'file' => 'يتطلب استرداد نسخة تكاليف العمليات تطبيق مخطط محاسبة تكاليف الموردين أولًا.',
+            ]);
+        }
+        if ($format === self::BACKUP_FORMAT_V3
+            && (! Schema::hasTable('inventory_items') || ! Schema::hasTable('inventory_movements'))) {
+            throw ValidationException::withMessages([
+                'file' => 'يتطلب استرداد نسخة المخزون تطبيق مخطط المخزون أولًا.',
+            ]);
+        }
+        if (in_array($format, [self::BACKUP_FORMAT_V2, self::BACKUP_FORMAT_V3], true)
+            && ! is_array($snapshot['operation_links'] ?? null)) {
+            throw ValidationException::withMessages([
+                'file' => 'النسخة لا تحتوي روابط قيود العمليات المطلوبة للاستعادة الآمنة.',
+            ]);
+        }
+        if ($format === self::BACKUP_FORMAT_V1) {
+            $snapshot['operation_links'] = Schema::hasTable('operations')
+                && Schema::hasColumn('operations', 'accounting_entry_id')
+                ? TenantDatabase::table('operations')
+                    ->whereNotNull('accounting_entry_id')
+                    ->get(['id', 'tenant_id', 'accounting_entry_id'])
+                    ->map(fn ($operation): array => [
+                        'id' => (int) $operation->id,
+                        'tenant_id' => (int) $operation->tenant_id,
+                        'accounting_entry_id' => (int) $operation->accounting_entry_id,
+                    ])
+                    ->all()
+                : [];
+        }
+        foreach ($snapshot['operation_links'] as $operationLink) {
+            if (! is_array($operationLink)
+                || ! isset($operationLink['id'], $operationLink['accounting_entry_id'])
+                || (int) ($operationLink['tenant_id'] ?? 0) !== TenantContext::id()) {
+                throw ValidationException::withMessages([
+                    'file' => 'تحتوي النسخة على رابط عملية غير صالح أو تابع لشركة أخرى.',
+                ]);
+            }
         }
         $hasSupplierSnapshot = array_key_exists('suppliers', $snapshot['tables'])
             && array_key_exists('supplier_transactions', $snapshot['tables']);
@@ -2248,8 +2896,34 @@ class AccountingController extends Controller
             throw ValidationException::withMessages(['file' => 'نسخة الموردين المالية غير مكتملة.']);
         }
         $snapshot['_supplier_data_included'] = $hasSupplierSnapshot;
+        $hasInventoryTables = array_key_exists('inventory_items', $snapshot['tables'])
+            && array_key_exists('inventory_movements', $snapshot['tables']);
+        if (array_key_exists('inventory_items', $snapshot['tables'])
+            !== array_key_exists('inventory_movements', $snapshot['tables'])) {
+            throw ValidationException::withMessages(['file' => 'نسخة المخزون غير مكتملة.']);
+        }
+        if ($format === self::BACKUP_FORMAT_V3 && ! $hasInventoryTables) {
+            throw ValidationException::withMessages(['file' => 'نسخة المخزون لا تحتوي بيانات الأصناف والحركات.']);
+        }
+        if ($format !== self::BACKUP_FORMAT_V3
+            && (! empty($snapshot['tables']['inventory_items'])
+                || ! empty($snapshot['tables']['inventory_movements']))) {
+            throw ValidationException::withMessages([
+                'file' => 'تنسيق النسخة لا يدعم استعادة بيانات المخزون.',
+            ]);
+        }
+        $hasInventorySnapshot = $format === self::BACKUP_FORMAT_V3 && $hasInventoryTables;
+        $snapshot['_inventory_data_included'] = $hasInventorySnapshot;
+        $snapshot['_format'] = $format;
         foreach (self::BACKUP_TABLES as $table) {
-            if (in_array($table, ['employee_custody_deposits', 'company_collection_deposits', 'suppliers', 'supplier_transactions'], true)
+            if (in_array($table, [
+                'employee_custody_deposits',
+                'company_collection_deposits',
+                'suppliers',
+                'supplier_transactions',
+                'inventory_items',
+                'inventory_movements',
+            ], true)
                 && ! array_key_exists($table, $snapshot['tables'])) {
                 $snapshot['tables'][$table] = [];
             }
@@ -2265,29 +2939,283 @@ class AccountingController extends Controller
                 }
             }
         }
+        if (! $hasInventorySnapshot
+            && ((Schema::hasTable('inventory_movements')
+                    && TenantDatabase::table('inventory_movements')->exists())
+                || (Schema::hasTable('inventory_items')
+                    && TenantDatabase::table('inventory_items')->exists()))) {
+            throw ValidationException::withMessages([
+                'file' => 'لا يمكن استعادة نسخة أقدم من المخزون بعد وجود أصناف أو حركات مخزون.',
+            ]);
+        }
         if (! $hasSupplierSnapshot
             && ((Schema::hasTable('supplier_transactions')
-                    && \App\Support\TenantDatabase::table('supplier_transactions')->exists())
+                    && TenantDatabase::table('supplier_transactions')->exists())
                 || (Schema::hasColumn('suppliers', 'account_id')
-                    && \App\Support\TenantDatabase::table('suppliers')->whereNotNull('account_id')->exists()))) {
+                    && TenantDatabase::table('suppliers')->whereNotNull('account_id')->exists()))) {
             throw ValidationException::withMessages([
                 'file' => 'لا يمكن استعادة نسخة أقدم من محاسبة الموردين بعد وجود حسابات أو حركات موردين.',
+            ]);
+        }
+        if ($format === self::BACKUP_FORMAT_V1
+            && $this->snapshotContainsOperationCostData($snapshot['tables']['supplier_transactions'] ?? [])) {
+            throw ValidationException::withMessages([
+                'file' => 'صيغة النسخة القديمة لا تحفظ بيانات تكلفة العمليات كاملة؛ لا يمكن استعادة هذه البيانات بأمان.',
             ]);
         }
 
         return $snapshot;
     }
 
+    private function validateSnapshotForRestore(array $snapshot): void
+    {
+        $format = $snapshot['_format'] ?? null;
+        $hasOperationLinksSchema = Schema::hasTable('operations')
+            && Schema::hasColumn('operations', 'accounting_entry_id');
+        if ($format === self::BACKUP_FORMAT_V2
+            || ($format === self::BACKUP_FORMAT_V3 && $hasOperationLinksSchema)
+            || ! empty($snapshot['operation_links'])) {
+            $this->assertOperationLinksCompatible($snapshot);
+        }
+        if ((bool) ($snapshot['_supplier_data_included'] ?? false)) {
+            $this->assertSupplierBackupCompatible(
+                $snapshot['tables'],
+                (string) ($snapshot['_format'] ?? self::BACKUP_FORMAT_V1),
+            );
+        }
+        if ((bool) ($snapshot['_inventory_data_included'] ?? false)) {
+            $this->assertInventoryBackupCompatible($snapshot['tables']);
+        }
+    }
+
+    private function assertInventoryBackupCompatible(array $tables): void
+    {
+        if (! Schema::hasTable('inventory_items') || ! Schema::hasTable('inventory_movements')) {
+            throw ValidationException::withMessages([
+                'file' => 'لا يمكن استعادة بيانات المخزون قبل توفر جداول الأصناف والحركات.',
+            ]);
+        }
+
+        $snapshotItems = collect($tables['inventory_items'])->keyBy(fn (array $row): int => (int) $row['id']);
+        $snapshotMovements = collect($tables['inventory_movements'])
+            ->keyBy(fn (array $row): int => (int) $row['id']);
+        if ($snapshotItems->count() !== count($tables['inventory_items'])
+            || $snapshotMovements->count() !== count($tables['inventory_movements'])) {
+            throw ValidationException::withMessages([
+                'file' => 'تحتوي نسخة المخزون على معرفات أصناف أو حركات مكررة.',
+            ]);
+        }
+
+        $currentItems = TenantDatabase::table('inventory_items')->get()->keyBy('id');
+        $currentMovements = TenantDatabase::table('inventory_movements')->get()->keyBy('id');
+        if ($currentItems->count() !== $snapshotItems->count()
+            || $currentMovements->count() !== $snapshotMovements->count()) {
+            throw ValidationException::withMessages([
+                'file' => 'تختلف بيانات المخزون الحالية عن النسخة؛ لن يتم استبدال أصناف أو حركات مخزون.',
+            ]);
+        }
+
+        $itemColumns = Schema::getColumnListing('inventory_items');
+        foreach ($currentItems as $itemId => $currentItem) {
+            $snapshotItem = $snapshotItems->get((int) $itemId);
+            if (! $snapshotItem
+                || ! $this->backupRowMatchesDatabaseRow($snapshotItem, $currentItem, $itemColumns)) {
+                throw ValidationException::withMessages([
+                    'file' => 'تغيّرت بيانات صنف مخزون بعد إنشاء النسخة؛ لن يتم استبدالها.',
+                ]);
+            }
+        }
+
+        $movementColumns = Schema::getColumnListing('inventory_movements');
+        $entryRows = collect($tables['journal_entries'])->keyBy(fn (array $row): int => (int) $row['id']);
+        $lineRows = collect($tables['journal_lines'])->groupBy(fn (array $row): int => (int) $row['entry_id']);
+        $accountRows = collect($tables['accounts'])->keyBy(fn (array $row): int => (int) $row['id']);
+        $checkedAccounts = [];
+        foreach ($currentMovements as $movementId => $currentMovement) {
+            $snapshotMovement = $snapshotMovements->get((int) $movementId);
+            if (! $snapshotMovement
+                || ! $this->backupRowMatchesDatabaseRow($snapshotMovement, $currentMovement, $movementColumns)
+                || (int) ($snapshotMovement['tenant_id'] ?? 0) !== TenantContext::id()
+                || ! $snapshotItems->has((int) $snapshotMovement['inventory_item_id'])) {
+                throw ValidationException::withMessages([
+                    'file' => 'تحتوي نسخة المخزون على حركة مفقودة أو غير مطابقة للشركة الحالية.',
+                ]);
+            }
+
+            $entryId = (int) $snapshotMovement['journal_entry_id'];
+            $snapshotEntry = $entryRows->get($entryId);
+            $currentEntry = TenantDatabase::table('journal_entries')->where('id', $entryId)->first();
+            if (! $snapshotEntry || ! $currentEntry
+                || ! $this->backupRowMatchesDatabaseRow(
+                    $snapshotEntry,
+                    $currentEntry,
+                    Schema::getColumnListing('journal_entries'),
+                )) {
+                throw ValidationException::withMessages([
+                    'file' => 'تغيّر قيد مرتبط بحركة مخزون بعد إنشاء النسخة.',
+                ]);
+            }
+
+            $snapshotLines = $lineRows->get($entryId, collect())->keyBy('id');
+            $currentLines = TenantDatabase::table('journal_lines')->where('entry_id', $entryId)->get()->keyBy('id');
+            if ($currentLines->keys()->sort()->values()->all() !== $snapshotLines->keys()->sort()->values()->all()) {
+                throw ValidationException::withMessages([
+                    'file' => 'تغيّرت سطور قيد مرتبط بحركة مخزون بعد إنشاء النسخة.',
+                ]);
+            }
+            foreach ($currentLines as $lineId => $currentLine) {
+                $snapshotLine = $snapshotLines->get($lineId);
+                if (! $snapshotLine
+                    || ! $this->backupRowMatchesDatabaseRow(
+                        $snapshotLine,
+                        $currentLine,
+                        Schema::getColumnListing('journal_lines'),
+                    )) {
+                    throw ValidationException::withMessages([
+                        'file' => 'تغيّرت سطور قيد مرتبط بحركة مخزون بعد إنشاء النسخة.',
+                    ]);
+                }
+
+                $accountId = (int) $currentLine->account_id;
+                if (isset($checkedAccounts[$accountId])) {
+                    continue;
+                }
+                $snapshotAccount = $accountRows->get($accountId);
+                $currentAccount = TenantDatabase::table('accounts')->where('id', $accountId)->first();
+                if (! $snapshotAccount || ! $currentAccount
+                    || ! $this->backupRowMatchesDatabaseRow(
+                        $snapshotAccount,
+                        $currentAccount,
+                        Schema::getColumnListing('accounts'),
+                    )) {
+                    throw ValidationException::withMessages([
+                        'file' => 'تغيّر حساب مرتبط بحركة مخزون بعد إنشاء النسخة.',
+                    ]);
+                }
+                $checkedAccounts[$accountId] = true;
+            }
+        }
+    }
+
+    private function assertOperationLinksCompatible(array $snapshot): void
+    {
+        if (! Schema::hasTable('operations')
+            || ! Schema::hasColumn('operations', 'accounting_entry_id')
+            || ! Schema::hasTable('journal_entries')
+            || ! Schema::hasTable('journal_lines')) {
+            throw ValidationException::withMessages([
+                'file' => 'لا يمكن استعادة روابط العمليات قبل توفر مخطط القيود المحاسبية.',
+            ]);
+        }
+
+        $tenantId = TenantContext::id();
+        $linkRows = collect($snapshot['operation_links'] ?? []);
+        $linksByOperation = $linkRows->keyBy(fn (array $link): int => (int) $link['id']);
+        $entryIds = $linkRows->pluck('accounting_entry_id')->map(fn ($id): int => (int) $id);
+        if ($linksByOperation->count() !== $linkRows->count()
+            || $entryIds->count() !== $entryIds->unique()->count()) {
+            throw ValidationException::withMessages([
+                'file' => 'تحتوي نسخة v2 على روابط عمليات أو قيود مكررة.',
+            ]);
+        }
+
+        $currentOperations = TenantDatabase::table('operations')
+            ->whereNotNull('accounting_entry_id')
+            ->get(['id', 'tenant_id', 'accounting_entry_id'])
+            ->keyBy('id');
+        if ($currentOperations->count() !== $linksByOperation->count()) {
+            throw ValidationException::withMessages([
+                'file' => 'تختلف روابط قيود العمليات الحالية عن النسخة؛ لن يتم استبدالها.',
+            ]);
+        }
+
+        $backupEntries = collect($snapshot['tables']['journal_entries'])
+            ->keyBy(fn (array $entry): int => (int) $entry['id']);
+        $backupLines = collect($snapshot['tables']['journal_lines'])
+            ->groupBy(fn (array $line): int => (int) $line['entry_id']);
+        foreach ($linksByOperation as $operationId => $link) {
+            $entryId = (int) $link['accounting_entry_id'];
+            $operation = $currentOperations->get((int) $operationId);
+            $liveEntry = TenantDatabase::table('journal_entries')
+                ->where('id', $entryId)
+                ->first();
+            $backupEntry = $backupEntries->get($entryId);
+            $operationLines = $backupLines->get($entryId, collect());
+            $debit = round($operationLines->sum(fn (array $line): float => (float) $line['debit']), 2);
+            $credit = round($operationLines->sum(fn (array $line): float => (float) $line['credit']), 2);
+            $invalidLine = $operationLines->contains(fn (array $line): bool => (int) ($line['tenant_id'] ?? 0) !== $tenantId
+                || (float) $line['debit'] < 0
+                || (float) $line['credit'] < 0
+                || ((float) $line['debit'] > 0 && (float) $line['credit'] > 0)
+                || ((float) $line['debit'] === 0.0 && (float) $line['credit'] === 0.0)
+            );
+            $liveLines = TenantDatabase::table('journal_lines')
+                ->where('entry_id', $entryId)
+                ->get()
+                ->keyBy('id');
+            $restoredLines = $operationLines->keyBy('id');
+            $sameLineIds = $liveLines->keys()->sort()->values()->all()
+                === $restoredLines->keys()->sort()->values()->all();
+            $sameLines = $sameLineIds;
+            if ($sameLines) {
+                $journalLineColumns = Schema::getColumnListing('journal_lines');
+                foreach ($liveLines as $lineId => $liveLine) {
+                    $backupLine = $restoredLines->get($lineId);
+                    if (! $backupLine
+                        || ! $this->backupRowMatchesDatabaseRow($backupLine, $liveLine, $journalLineColumns)) {
+                        $sameLines = false;
+                        break;
+                    }
+                }
+            }
+
+            if (! $operation || ! $liveEntry || ! $backupEntry
+                || (int) $operation->tenant_id !== $tenantId
+                || (int) $operation->accounting_entry_id !== $entryId
+                || (int) ($link['tenant_id'] ?? 0) !== $tenantId
+                || (int) ($backupEntry['tenant_id'] ?? 0) !== $tenantId
+                || $liveEntry->movement_no !== 'OPS-'.$operationId
+                || $liveEntry->status !== 'posted'
+                || ! $this->backupRowMatchesDatabaseRow(
+                    $backupEntry,
+                    $liveEntry,
+                    Schema::getColumnListing('journal_entries'),
+                )
+                || $operationLines->count() < 2
+                || $invalidLine
+                || $debit <= 0
+                || abs($debit - $credit) > 0.004
+                || ! $sameLines) {
+                throw ValidationException::withMessages([
+                    'file' => 'رابط قيد عملية في النسخة غير صالح أو يغيّر سجلًا محاسبيًا قائمًا.',
+                ]);
+            }
+        }
+    }
+
     private function restoreSnapshot(array $snapshot): void
     {
         $supplierDataIncluded = (bool) ($snapshot['_supplier_data_included'] ?? false);
-        if ($supplierDataIncluded) {
-            $this->assertSupplierBackupCompatible($snapshot['tables']);
-        }
+        $inventoryDataIncluded = (bool) ($snapshot['_inventory_data_included'] ?? false);
 
-        DB::transaction(function () use ($snapshot, $supplierDataIncluded) {
+        DB::transaction(function () use ($snapshot, $supplierDataIncluded, $inventoryDataIncluded) {
+            $tenantId = TenantContext::id();
+            abort_if(! TenantContext::isInitialized() || $tenantId === null, 403, 'تعذر تحديد الشركة الحالية');
+            $tenant = DB::table('tenants')->where('id', $tenantId)->lockForUpdate()->first();
+            abort_if(! $tenant, 403, 'الشركة الحالية غير موجودة.');
+
+            $this->validateSnapshotForRestore($snapshot);
             if ($supplierDataIncluded && Schema::hasTable('supplier_transactions')) {
-                \App\Support\TenantDatabase::table('supplier_transactions')->delete();
+                TenantDatabase::table('supplier_transactions')->delete();
+            }
+            if ($inventoryDataIncluded) {
+                TenantDatabase::table('inventory_movements')->delete();
+                TenantDatabase::table('inventory_items')->delete();
+            }
+            if (Schema::hasColumn('operations', 'accounting_entry_id')) {
+                TenantDatabase::table('operations')
+                    ->whereNotNull('accounting_entry_id')
+                    ->update(['accounting_entry_id' => null]);
             }
             foreach ([
                 'company_collection_deposits',
@@ -2302,15 +3230,15 @@ class AccountingController extends Controller
                 if (! Schema::hasTable($table)) {
                     continue;
                 }
-                \App\Support\TenantDatabase::table($table)->delete();
+                TenantDatabase::table($table)->delete();
             }
             if (Schema::hasTable('suppliers') && Schema::hasColumn('suppliers', 'account_id')) {
-                \App\Support\TenantDatabase::table('suppliers')->update(['account_id' => null]);
+                TenantDatabase::table('suppliers')->update(['account_id' => null]);
             }
             if (Schema::hasColumn('accounts', 'parent_account_id')) {
-                \App\Support\TenantDatabase::table('accounts')->update(['parent_account_id' => null]);
+                TenantDatabase::table('accounts')->update(['parent_account_id' => null]);
             }
-            \App\Support\TenantDatabase::table('accounts')->delete();
+            TenantDatabase::table('accounts')->delete();
 
             $accountRows = $snapshot['tables']['accounts'];
             if (Schema::hasColumn('accounts', 'parent_account_id')) {
@@ -2322,37 +3250,44 @@ class AccountingController extends Controller
             }
             foreach (array_chunk($accountRows, 500) as $chunk) {
                 if ($chunk) {
-                    \App\Support\TenantDatabase::table('accounts')->insert($chunk);
+                    TenantDatabase::table('accounts')->insert($chunk);
                 }
             }
             if (Schema::hasColumn('accounts', 'parent_account_id')) {
                 foreach ($snapshot['tables']['accounts'] as $accountRow) {
                     if (! empty($accountRow['parent_account_id'])) {
-                        \App\Support\TenantDatabase::table('accounts')
+                        TenantDatabase::table('accounts')
                             ->where('id', $accountRow['id'])
                             ->update(['parent_account_id' => $accountRow['parent_account_id']]);
+                    }
+                }
+            }
+            if ($inventoryDataIncluded) {
+                foreach (array_chunk($snapshot['tables']['inventory_items'], 500) as $chunk) {
+                    if ($chunk) {
+                        TenantDatabase::table('inventory_items')->insert($chunk);
                     }
                 }
             }
             foreach (['users', 'regions', 'settings', 'audit_log'] as $table) {
                 foreach (array_chunk($snapshot['tables'][$table], 500) as $chunk) {
                     if ($chunk) {
-                        \App\Support\TenantDatabase::table($table)->insert($chunk);
+                        TenantDatabase::table($table)->insert($chunk);
                     }
                 }
             }
             if ($supplierDataIncluded && Schema::hasTable('suppliers')) {
                 foreach ($snapshot['tables']['suppliers'] as $row) {
                     $id = $row['id'];
-                    $existing = \App\Support\TenantDatabase::table('suppliers')->where('id', $id)->exists();
+                    $existing = TenantDatabase::table('suppliers')->where('id', $id)->exists();
                     $values = collect($row)->except(['id', 'tenant_id'])->all();
                     if (! Schema::hasColumn('suppliers', 'account_id')) {
                         unset($values['account_id']);
                     }
                     if ($existing) {
-                        \App\Support\TenantDatabase::table('suppliers')->where('id', $id)->update($values);
+                        TenantDatabase::table('suppliers')->where('id', $id)->update($values);
                     } else {
-                        \App\Support\TenantDatabase::table('suppliers')->insert($row);
+                        TenantDatabase::table('suppliers')->insert($row);
                     }
                 }
             }
@@ -2362,8 +3297,22 @@ class AccountingController extends Controller
                 }
                 foreach (array_chunk($snapshot['tables'][$table], 500) as $chunk) {
                     if ($chunk) {
-                        \App\Support\TenantDatabase::table($table)->insert($chunk);
+                        TenantDatabase::table($table)->insert($chunk);
                     }
+                }
+            }
+            if ($inventoryDataIncluded) {
+                foreach (array_chunk($snapshot['tables']['inventory_movements'], 500) as $chunk) {
+                    if ($chunk) {
+                        TenantDatabase::table('inventory_movements')->insert($chunk);
+                    }
+                }
+            }
+            if (! empty($snapshot['operation_links'])) {
+                foreach ($snapshot['operation_links'] as $operationLink) {
+                    TenantDatabase::table('operations')
+                        ->where('id', (int) $operationLink['id'])
+                        ->update(['accounting_entry_id' => (int) $operationLink['accounting_entry_id']]);
                 }
             }
             if ($supplierDataIncluded) {
@@ -2372,7 +3321,7 @@ class AccountingController extends Controller
                     500,
                 ) as $chunk) {
                     if ($chunk && Schema::hasTable('supplier_transactions')) {
-                        \App\Support\TenantDatabase::table('supplier_transactions')->insert($chunk);
+                        TenantDatabase::table('supplier_transactions')->insert($chunk);
                     }
                 }
             }
@@ -2399,7 +3348,7 @@ class AccountingController extends Controller
             }
         }
         foreach ($settings as $key => $value) {
-            \App\Support\TenantDatabase::table('settings')->updateOrInsert(['key' => $key], ['value' => $value]);
+            TenantDatabase::table('settings')->updateOrInsert(['key' => $key], ['value' => $value]);
         }
         $this->audit(Auth::user()->name, 'تعديل الإعدادات', $settings['company_name']);
 
@@ -2408,10 +3357,10 @@ class AccountingController extends Controller
 
     private function viewData(array $extra = []): array
     {
-        $settings = \App\Support\TenantDatabase::table('settings')->pluck('value', 'key');
+        $settings = TenantDatabase::table('settings')->pluck('value', 'key');
 
         return array_merge([
-            'regions' => \App\Support\TenantDatabase::table('regions')->where('is_active', true)->orderBy('id')->pluck('name'),
+            'regions' => TenantDatabase::table('regions')->where('is_active', true)->orderBy('id')->pluck('name'),
             'companyName' => $settings->get('company_name', 'النظام المحاسبي المتكامل'),
             'periodFrom' => $settings->get('period_from', now()->startOfYear()->toDateString()),
             'periodTo' => $settings->get('period_to', now()->endOfYear()->toDateString()),
@@ -2429,17 +3378,17 @@ class AccountingController extends Controller
 
     private function setting(string $key, string $default = ''): string
     {
-        return (string) (\App\Support\TenantDatabase::table('settings')->where('key', $key)->value('value') ?? $default);
+        return (string) (TenantDatabase::table('settings')->where('key', $key)->value('value') ?? $default);
     }
 
     private function audit(string $user, string $action, string $details = ''): void
     {
-        \App\Support\TenantDatabase::table('audit_log')->insert(['user' => $user, 'action' => $action, 'details' => $details, 'at' => now()]);
+        TenantDatabase::table('audit_log')->insert(['user' => $user, 'action' => $action, 'details' => $details, 'at' => now()]);
     }
 
     private function isEmployeeCustodyEntry(int $entryId): bool
     {
-        return \App\Support\TenantDatabase::table('employee_custody_deposits')
+        return TenantDatabase::table('employee_custody_deposits')
             ->where('journal_entry_id', $entryId)
             ->exists();
     }
@@ -2448,7 +3397,7 @@ class AccountingController extends Controller
     {
         return Schema::hasTable('company_collection_deposits')
             && Schema::hasColumn('company_collection_deposits', 'journal_entry_id')
-            && \App\Support\TenantDatabase::table('company_collection_deposits')
+            && TenantDatabase::table('company_collection_deposits')
                 ->where('journal_entry_id', $entryId)
                 ->exists();
     }
@@ -2457,7 +3406,7 @@ class AccountingController extends Controller
     {
         if (Schema::hasColumn('accounts', 'is_supplier_account')
             && Schema::hasColumn('accounts', 'is_supplier_payables_parent')
-            && \App\Support\TenantDatabase::table('accounts')
+            && TenantDatabase::table('accounts')
                 ->where('id', $accountId)
                 ->where(function ($query): void {
                     $query->where('is_supplier_account', true)
@@ -2468,24 +3417,60 @@ class AccountingController extends Controller
         }
 
         return Schema::hasColumn('suppliers', 'account_id')
-            && \App\Support\TenantDatabase::table('suppliers')->where('account_id', $accountId)->exists();
+            && TenantDatabase::table('suppliers')->where('account_id', $accountId)->exists();
     }
 
     private function hasSupplierAccountingHistory(): bool
     {
         return (Schema::hasTable('supplier_transactions')
-                && \App\Support\TenantDatabase::table('supplier_transactions')->exists())
+                && TenantDatabase::table('supplier_transactions')->exists())
             || (Schema::hasColumn('suppliers', 'account_id')
-                && \App\Support\TenantDatabase::table('suppliers')->whereNotNull('account_id')->exists())
+                && TenantDatabase::table('suppliers')->whereNotNull('account_id')->exists())
             || (Schema::hasColumn('accounts', 'is_supplier_payables_parent')
-                && \App\Support\TenantDatabase::table('accounts')->where('is_supplier_payables_parent', true)->exists());
+                && TenantDatabase::table('accounts')->where('is_supplier_payables_parent', true)->exists());
     }
 
     private function isSupplierTransactionEntry(int $entryId): bool
     {
         return Schema::hasTable('supplier_transactions')
-            && \App\Support\TenantDatabase::table('supplier_transactions')
+            && TenantDatabase::table('supplier_transactions')
                 ->where('journal_entry_id', $entryId)
+                ->exists();
+    }
+
+    private function isInventoryEntry(int $entryId): bool
+    {
+        return Schema::hasTable('inventory_movements')
+            && TenantDatabase::table('inventory_movements')
+                ->where('journal_entry_id', $entryId)
+                ->exists();
+    }
+
+    private function isInventoryControlAccountEntry(int $entryId): bool
+    {
+        return Schema::hasTable('inventory_items')
+            && TenantDatabase::table('journal_lines as jl')
+                ->join('accounts as a', 'a.id', '=', 'jl.account_id')
+                ->where('jl.entry_id', $entryId)
+                ->where('a.acc_no', '1301')
+                ->exists();
+    }
+
+    private function isInventoryAccountingAccount(int $accountId): bool
+    {
+        if (! Schema::hasTable('inventory_movements')) {
+            return false;
+        }
+
+        return TenantDatabase::table('inventory_movements')
+            ->where('counter_account_id', $accountId)
+            ->exists()
+            || TenantDatabase::table('inventory_movements as im')
+                ->join('journal_lines as jl', function ($join): void {
+                    $join->on('jl.entry_id', '=', 'im.journal_entry_id')
+                        ->on('jl.tenant_id', '=', 'im.tenant_id');
+                })
+                ->where('jl.account_id', $accountId)
                 ->exists();
     }
 
@@ -2502,6 +3487,35 @@ class AccountingController extends Controller
             throw ValidationException::withMessages([
                 'is_cashbox' => 'يمكن تصنيف حساب أصل نقدي أو بنكي فقط، باستثناء حسابات الذمم والعهد.',
             ]);
+        }
+    }
+
+    private function validateAccountParent(?object $parent, ?int $accountId, string $type): void
+    {
+        if (! $parent) {
+            return;
+        }
+
+        if ((string) $parent->type !== $type) {
+            throw ValidationException::withMessages([
+                'parent_account_id' => 'يجب أن يكون الحساب الفرعي من نفس نوع الحساب الأب.',
+            ]);
+        }
+
+        $visited = [];
+        $current = $parent;
+        while ($current) {
+            $currentId = (int) $current->id;
+            if ($currentId === $accountId || isset($visited[$currentId])) {
+                throw ValidationException::withMessages([
+                    'parent_account_id' => 'لا يمكن ربط الحساب بنفسه أو بأحد فروعه.',
+                ]);
+            }
+            $visited[$currentId] = true;
+            $parentId = (int) ($current->parent_account_id ?? 0);
+            $current = $parentId > 0
+                ? TenantDatabase::table('accounts')->find($parentId)
+                : null;
         }
     }
 

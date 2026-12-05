@@ -55,6 +55,9 @@
           <a href="/accounts" class="{{ request()->getPathInfo() === '/accounts' ? 'active' : '' }}"><span class="ic">📚</span>{{ __('دليل الحسابات') }}</a>
           <a href="/accounts/tree" class="{{ request()->getPathInfo() === '/accounts/tree' ? 'active' : '' }}"><span class="ic">🌳</span>{{ __('شجرة الحسابات') }}</a>
           @endsystemPermission
+          @systemPermission('inventory', 'view')
+          <a href="{{ route('inventory.index') }}" class="{{ request()->is('inventory*') ? 'active' : '' }}"><span class="ic">📦</span>{{ __('المخزون') }}</a>
+          @endsystemPermission
           @systemPermission('journal', 'view')
           <a href="/journal" class="{{ request()->getPathInfo() === '/journal' ? 'active' : '' }}"><span class="ic">📒</span>{{ __('دفتر اليومية') }}</a>
           @endsystemPermission
@@ -66,6 +69,20 @@
           <a href="/balance-sheet" class="{{ request()->getPathInfo() === '/balance-sheet' ? 'active' : '' }}"><span class="ic">🏦</span>{{ __('المركز المالي') }}</a>
           <a href="/cash-flow" class="{{ request()->getPathInfo() === '/cash-flow' ? 'active' : '' }}"><span class="ic">💵</span>{{ __('التدفقات النقدية') }}</a>
           @endsystemPermission
+          @systemPermission('supplier_balances', 'view')
+            <a href="{{ url('/operation-resources/suppliers/balances') }}" class="{{ request()->is('operation-resources/suppliers/balances*') ? 'active' : '' }}"><span class="ic">📊</span>{{ __('كشف أرصدة الموردين') }}</a>
+          @endsystemPermission
+          @systemPermission('supplier_purchases', 'view')
+            <a href="{{ route('accounting.suppliers.purchases') }}" class="{{ request()->routeIs('accounting.suppliers.purchases') ? 'active' : '' }}"><span class="ic">🛒</span>{{ __('مشتريات الموردين') }}</a>
+          @endsystemPermission
+          @systemPermission('supplier_purchase_statements', 'view')
+            <a href="{{ route('accounting.suppliers.purchases.statement') }}" class="{{ request()->routeIs('accounting.suppliers.purchases.statement') ? 'active' : '' }}"><span class="ic">🧾</span>{{ __('كشف حساب مشتريات الموردين') }}</a>
+          @endsystemPermission
+          @if($user->role === 'admin')
+          @systemPermission('supplier_balances', 'view')
+            <a href="{{ route('accounting.suppliers.booking-statements') }}" class="{{ request()->routeIs('accounting.suppliers.booking-statements') ? 'active' : '' }}"><span class="ic">🧾</span>{{ __('كشف أرصدة حجوزات الموردين') }}</a>
+          @endsystemPermission
+          @endif
           @systemPermission('boat_revenues', 'view')
           <a href="{{ route('boat-revenues.index') }}" class="{{ request()->is('boat-revenues') ? 'active' : '' }}"><span class="ic">⛵</span>{{ __('إيرادات المراكب') }}</a>
           @endsystemPermission

@@ -3,6 +3,11 @@
 
 
     <style>
+        @page {
+            size: A4 portrait;
+            margin: 7mm;
+        }
+
         * {
             box-sizing: border-box;
         }
@@ -10,26 +15,30 @@
         body {
             font-family: DejaVu Sans, sans-serif;
             margin: 0;
-            padding: 30px;
+            padding: 0;
             background: #eef1f4;
             color: #17324a;
         }
 
         .wrapper {
             width: 100%;
-            max-width: 1050px;
+            max-width: 196mm;
             margin: auto;
         }
 
         .ticket-card {
             display: table;
             width: 100%;
+            height: 88mm;
+            max-height: 88mm;
             table-layout: fixed;
             background: #ffffff;
-            border-radius: 16px;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10);
+            border-radius: 10px;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
             border: 1px solid #e2e8f0;
             overflow: hidden;
+            margin-bottom: 5mm;
+            page-break-inside: avoid;
         }
 
         .ticket-row {
@@ -49,53 +58,53 @@
             background-size: cover;
             background-position: center;
             @endif
-            padding: 24px 20px;
-            height: 300px;
+            padding: 8mm 5mm 5mm;
+            height: 88mm;
         }
 
-        .brand-logo { color: #ffffff; }
-        .brand-logo .palm-icon { margin-bottom: 8px; }
-        .brand-logo .brand-name { font-size: 17px; font-weight: bold; letter-spacing: 0.3px; }
-        .brand-logo .brand-tagline { font-size: 9px; letter-spacing: 1.2px; text-transform: uppercase; opacity: 0.85; margin-top: 2px; }
+        .brand-logo { position: absolute; top: 4mm; left: 4mm; right: 4mm; color: #ffffff; }
+        .brand-logo img { display: block; width: 34mm; max-width: 100%; height: 12mm; object-fit: contain; object-position: left center; margin-bottom: 2mm; }
+        .brand-logo .brand-name { font-size: 12px; font-weight: bold; letter-spacing: 0.2px; }
+        .brand-logo .brand-tagline { font-size: 7px; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.85; margin-top: 1mm; }
 
         .info-panel {
             display: table-cell;
             width: 42%;
             vertical-align: top;
-            padding: 24px 24px;
+            padding: 7mm 5mm 4mm;
             border-right: 2px dashed #cbd5e0;
         }
 
         .eyebrow { font-size: 11px; font-weight: bold; letter-spacing: 1.5px; color: #0b6e99; text-transform: uppercase; margin-bottom: 6px; }
-        .trip-title { font-size: 20px; font-weight: bold; color: #0f2e4a; margin: 0 0 4px; line-height: 1.25; }
-        .trip-subtitle { font-size: 11px; color: #7c8a9a; margin-bottom: 16px; }
+        .trip-title { font-size: 16px; font-weight: bold; color: #0f2e4a; margin: 0 0 2px; line-height: 1.15; }
+        .trip-subtitle { font-size: 8px; color: #7c8a9a; margin-bottom: 7px; }
 
         .detail-rows { display: table; width: 100%; }
         .detail-row { display: table-row; }
-        .detail-icon-cell { display: table-cell; width: 24px; padding: 8px 0; vertical-align: top; }
-        .detail-text-cell { display: table-cell; padding: 8px 0 8px 8px; vertical-align: top; }
-        .detail-label { display: block; font-size: 9px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.5px; }
-        .detail-value { font-size: 13px; font-weight: bold; color: #17324a; }
+        .detail-icon-cell { display: table-cell; width: 18px; padding: 4px 0; vertical-align: top; }
+        .detail-text-cell { display: table-cell; padding: 4px 0 4px 5px; vertical-align: top; }
+        .detail-label { display: block; font-size: 7px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.3px; }
+        .detail-value { font-size: 10px; font-weight: bold; color: #17324a; }
 
-        .enjoy-banner { margin-top: 14px; background: #eef6fb; border-radius: 20px; padding: 9px 14px; font-size: 11px; font-weight: bold; color: #0b6e99; text-align: center; }
+        .enjoy-banner { margin-top: 6px; background: #eef6fb; border-radius: 12px; padding: 5px 8px; font-size: 8px; font-weight: bold; color: #0b6e99; text-align: center; }
         .enjoy-banner img { vertical-align: middle; margin-right: 4px; }
 
-        .meta-panel { display: table-cell; width: 20%; vertical-align: top; padding: 24px 16px; }
-        .meta-block { margin-bottom: 14px; }
-        .meta-label { font-size: 9px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px; }
-        .meta-value { font-size: 12px; font-weight: bold; color: #0b6e99; word-wrap: break-word; }
+        .meta-panel { display: table-cell; width: 20%; vertical-align: top; padding: 7mm 3mm 4mm; }
+        .meta-block { margin-bottom: 7px; }
+        .meta-label { font-size: 7px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
+        .meta-value { font-size: 9px; font-weight: bold; color: #0b6e99; word-wrap: break-word; }
 
-        .qr-panel { display: table-cell; width: 15%; vertical-align: middle; text-align: center; background: #eaf3fa; padding: 20px 14px; position: relative; }
+        .qr-panel { display: table-cell; width: 15%; vertical-align: middle; text-align: center; background: #eaf3fa; padding: 10px 7px; position: relative; }
         .qr-eyebrow { font-size: 10px; font-weight: bold; letter-spacing: 0.5px; color: #0b6e99; text-transform: uppercase; margin-bottom: 12px; }
         .qr-frame { display: inline-block; background: #ffffff; padding: 8px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08); }
-        .qr-frame img { display: block; width: 100px; height: 100px; }
-        .qr-code-text { margin-top: 10px; font-size: 10px; font-weight: bold; color: #17324a; letter-spacing: 0.3px; word-break: break-all; }
+        .qr-frame img { display: block; width: 62px; height: 62px; }
+        .qr-code-text { margin-top: 6px; font-size: 8px; font-weight: bold; color: #17324a; letter-spacing: 0.2px; word-break: break-all; }
 
         .notch { position: absolute; width: 20px; height: 20px; background: #eef1f4; border-radius: 50%; z-index: 2; }
         .notch-top { top: -10px; left: -10px; }
         .notch-bottom { bottom: -10px; left: -10px; }
 
-        .footer-note { text-align: center; font-size: 11px; color: #8a94a3; margin-top: 14px; }
+        .footer-note { text-align: center; font-size: 8px; color: #8a94a3; margin-top: 3px; }
     </style>
 
 
@@ -106,6 +115,7 @@
     $ticketSerial = $operation->booking_id ?? '—';
     $pickupLocation = trim((string) ($operation->custom_hotel_name
         ?: ($operation->tripHotel?->hotel?->name ?? '')));
+    $hasTransfer = ! (bool) ($operation->without_transfer ?? false) && $pickupLocation !== '';
     $pickupTimeValue = $operation->time_pickup
         ?: ($operation->tripHotel?->pickup_time ?: $operation->trip_time);
     $pickupTime = $pickupTimeValue
@@ -138,10 +148,12 @@
             {{-- Left: destination photo + brand --}}
             <div class="photo-panel">
                 <div class="brand-logo">
-                    <div class="palm-icon">
-                        <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xMiAyMlYxMiIvPjxwYXRoIGQ9Ik0xMiAxMmMwLTQtMy02LTctNiAwIDQgMyA2IDcgNnoiLz48cGF0aCBkPSJNMTIgMTJjMC00IDMtNiA3LTYgMCA0LTMgNi03IDZ6Ii8+PHBhdGggZD0iTTEyIDEyYzAtNS0yLTgtNS05IDMtMSA2IDEgNSA5eiIvPjxwYXRoIGQ9Ik0xMiAxMmMwLTUgMi04IDUtOS0zLTEtNiAxLTUgOXoiLz48L3N2Zz4=" width="30" height="30" alt="">
-                    </div>
-                    <div class="brand-name">{{ $companyName ?? 'Sun Travel' }}</div>
+                    @if(!empty($companyLogo))
+                        <img src="{{ $companyLogo }}" alt="{{ $companyName }}">
+                    @else
+                        <div class="palm-icon"></div>
+                    @endif
+                    <div class="brand-name">{{ $companyName ?? 'ReefOS' }}</div>
                     <div class="brand-tagline">Explore the World</div>
                 </div>
             </div>
@@ -238,8 +250,8 @@
     </div>
 
     <div class="footer-note">
-        <strong>Transfer:</strong> {{ $pickupLocation !== '' ? 'Yes' : 'No' }}
-        @if($pickupLocation !== '')
+        <strong>Transfer:</strong> {{ $hasTransfer ? 'Yes' : 'No' }}
+        @if($hasTransfer)
             &nbsp;|&nbsp; <strong>Pickup:</strong> {{ $pickupLocation }}
             &nbsp;|&nbsp; <strong>Pickup time:</strong> {{ $pickupTime ?: '—' }}
         @endif

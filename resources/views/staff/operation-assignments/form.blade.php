@@ -18,7 +18,7 @@
         @csrf @if($assignment->exists) @method('PUT') @endif
         <div class="grid gap-5 p-6 sm:grid-cols-2">
             <label class="grid gap-1.5 text-sm font-semibold text-slate-700 sm:col-span-2">Operation / booking
-                <select name="operation_id" required class="rounded-lg border-slate-300 text-sm font-normal focus:border-teal-600 focus:ring-teal-600"><option value="">Choose a booking</option>@foreach($operations as $operation)<option value="{{ $operation->id }}" @selected(old('operation_id', $assignment->operation_id) == $operation->id)>{{ $operation->booking_id }} · {{ optional($operation->trip_date)->format('M j, Y') ?? $operation->trip_date }}</option>@endforeach</select>
+                <select name="operation_id" required class="rounded-lg border-slate-300 text-sm font-normal focus:border-teal-600 focus:ring-teal-600"><option value="">Choose a booking</option>@foreach($operations as $operation)<option value="{{ $operation->id }}" data-without-transfer="{{ ($operation->without_transfer ?? false) ? '1' : '0' }}" @selected(old('operation_id', $assignment->operation_id) == $operation->id)>{{ $operation->booking_id }} · {{ optional($operation->trip_date)->format('M j, Y') ?? $operation->trip_date }}</option>@endforeach</select>
             </label>
             <label class="grid gap-1.5 text-sm font-semibold text-slate-700">Resource type<select id="assignment-type" name="type" required class="rounded-lg border-slate-300 text-sm font-normal focus:border-teal-600 focus:ring-teal-600"><option value="">Choose type</option><option value="boat" @selected(old('type', $assignment->type) === 'boat')>Boat</option><option value="vehicle" @selected(old('type', $assignment->type) === 'vehicle')>Vehicle</option></select></label>
             <label class="grid gap-1.5 text-sm font-semibold text-slate-700">Resource<select id="resource-id" name="resource_id" required class="rounded-lg border-slate-300 text-sm font-normal focus:border-teal-600 focus:ring-teal-600"><option value="">Choose a type first</option></select></label>
@@ -35,6 +35,7 @@
         vehicle: @json($vehicles->map(fn($item) => ['id' => $item->id, 'name' => $item->name, 'code' => $item->code])->values())
     };
     const type = document.getElementById('assignment-type');
+    const operation = document.querySelector('[name="operation_id"]');
     const resource = document.getElementById('resource-id');
     const driver = document.getElementById('driver-id');
     const resourceDrivers = @json($resourceDrivers);
@@ -51,6 +52,12 @@
         });
     };
     const fill = () => {
+        [...operation.options].forEach(option => {
+            const disabledForVehicle = type.value === 'vehicle' && option.dataset.withoutTransfer === '1';
+            option.hidden = disabledForVehicle;
+            option.disabled = disabledForVehicle;
+            if (disabledForVehicle && option.selected) operation.value = '';
+        });
         resource.replaceChildren(new Option(type.value ? 'Choose a resource' : 'Choose a type first', ''));
         (groups[type.value] || []).forEach(item => {
             const label = item.code ? `${item.name} · ${item.code}` : item.name;

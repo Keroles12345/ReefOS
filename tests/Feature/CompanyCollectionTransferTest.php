@@ -193,6 +193,7 @@ class CompanyCollectionTransferTest extends TestCase
         Schema::create('boats', function (Blueprint $table): void {
             $table->id();
             $table->unsignedBigInteger('tenant_id');
+            $table->unsignedBigInteger('region_id')->nullable();
             $table->string('name');
             $table->string('ownership_type');
             $table->unsignedBigInteger('revenue_account_id')->nullable();
@@ -200,6 +201,7 @@ class CompanyCollectionTransferTest extends TestCase
         Schema::create('vehicles', function (Blueprint $table): void {
             $table->id();
             $table->unsignedBigInteger('tenant_id');
+            $table->unsignedBigInteger('region_id')->nullable();
             $table->string('name')->nullable();
             $table->string('ownership_type')->nullable();
             $table->unsignedBigInteger('revenue_account_id')->nullable();
@@ -539,6 +541,7 @@ class CompanyCollectionTransferTest extends TestCase
         ]);
         $boatId = DB::table('boats')->insertGetId([
             'tenant_id' => $tenantId,
+            'region_id' => $regionId,
             'name' => 'Internal boat',
             'ownership_type' => 'internal',
         ]);

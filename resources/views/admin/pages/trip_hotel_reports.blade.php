@@ -65,6 +65,10 @@
       <span class="report-card-icon" aria-hidden="true">🔖</span>
       <div><p>{{ __('حجوزات بدون فندق') }}</p><strong>{{ number_format((int) data_get($summary, 'unassigned_bookings', 0)) }}</strong></div>
     </article>
+    <article class="report-summary-card">
+      <span class="report-card-icon" aria-hidden="true">💰</span>
+      <div><p>{{ __('إجمالي الإيرادات') }}</p><strong>{{ number_format((float) ($revenueTotal ?? 0), 2) }}</strong></div>
+    </article>
   </section>
 
   <div class="report-tables">
@@ -79,17 +83,23 @@
               <th scope="col">{{ __('اسم الرحلة') }}</th>
               <th scope="col" class="report-number">{{ __('الحجوزات') }}</th>
               <th scope="col" class="report-number">{{ __('الركاب') }}</th>
+              <th scope="col" class="report-number">{{ __('الإيرادات') }}</th>
             </tr>
           </thead>
           <tbody>
             @forelse($tripReports as $row)
+              @php
+                $tripRevenueRow = collect($tripRevenueReports ?? [])
+                  ->firstWhere('trip_id', (int) data_get($row, 'trip_id'));
+              @endphp
               <tr>
                 <td>{{ data_get($row, 'trip_name') }}</td>
                 <td class="report-number">{{ number_format((int) data_get($row, 'bookings', 0)) }}</td>
                 <td class="report-number">{{ number_format((int) data_get($row, 'passengers', 0)) }}</td>
+                <td class="report-number">{{ number_format((float) data_get($tripRevenueRow, 'revenue', 0), 2) }}</td>
               </tr>
             @empty
-              <tr><td class="report-empty" colspan="3">{{ __('لا توجد رحلات ضمن الفترة المحددة.') }}</td></tr>
+              <tr><td class="report-empty" colspan="4">{{ __('لا توجد رحلات ضمن الفترة المحددة.') }}</td></tr>
             @endforelse
           </tbody>
         </table>
@@ -107,17 +117,59 @@
               <th scope="col">{{ __('اسم الفندق') }}</th>
               <th scope="col" class="report-number">{{ __('الحجوزات') }}</th>
               <th scope="col" class="report-number">{{ __('الركاب') }}</th>
+              <th scope="col" class="report-number">{{ __('الإيرادات') }}</th>
             </tr>
           </thead>
           <tbody>
             @forelse($hotelReports as $row)
+              @php
+                $hotelRevenueRow = collect($hotelRevenueReports ?? [])
+                  ->first(function ($revenueRow) use ($row): bool {
+                    $hotelId = data_get($row, 'hotel_id');
+                    $hotelName = data_get($row, 'hotel_name');
+                    return $hotelId !== null
+                      ? (int) data_get($revenueRow, 'hotel_id') === (int) $hotelId
+                      : (string) data_get($revenueRow, 'hotel_name') === (string) $hotelName;
+                  });
+              @endphp
               <tr>
                 <td>{{ data_get($row, 'hotel_name') }}</td>
                 <td class="report-number">{{ number_format((int) data_get($row, 'bookings', 0)) }}</td>
                 <td class="report-number">{{ number_format((int) data_get($row, 'passengers', 0)) }}</td>
+                <td class="report-number">{{ number_format((float) data_get($hotelRevenueRow, 'revenue', 0), 2) }}</td>
               </tr>
             @empty
-              <tr><td class="report-empty" colspan="3">{{ __('لا توجد فنادق ضمن الفترة المحددة.') }}</td></tr>
+              <tr><td class="report-empty" colspan="4">{{ __('لا توجد فنادق ضمن الفترة المحددة.') }}</td></tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel report-table-panel report-company-panel" aria-labelledby="company-reports-title">
+      <div class="panel-head">
+        <h3 id="company-reports-title">{{ __('الحجوزات والإيرادات حسب الشركة') }}</h3>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl report-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ __('اسم الشركة') }}</th>
+              <th scope="col" class="report-number">{{ __('الحجوزات') }}</th>
+              <th scope="col" class="report-number">{{ __('الركاب') }}</th>
+              <th scope="col" class="report-number">{{ __('الإيرادات') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @forelse($companyReports as $row)
+              <tr>
+                <td>{{ data_get($row, 'company_name') }}</td>
+                <td class="report-number">{{ number_format((int) data_get($row, 'bookings', 0)) }}</td>
+                <td class="report-number">{{ number_format((int) data_get($row, 'passengers', 0)) }}</td>
+                <td class="report-number">{{ number_format((float) data_get($row, 'revenue', 0), 2) }}</td>
+              </tr>
+            @empty
+              <tr><td class="report-empty" colspan="4">{{ __('لا توجد شركات ضمن الفترة المحددة.') }}</td></tr>
             @endforelse
           </tbody>
         </table>

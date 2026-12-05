@@ -45,6 +45,7 @@ class AccountsTreeTest extends TestCase
             $table->decimal('opening_balance', 15, 2)->default(0);
             $table->decimal('budget', 15, 2)->default(0);
             $table->boolean('is_system')->default(false);
+            $table->foreignId('parent_account_id')->nullable();
             $table->timestamps();
         });
         Schema::create('account_templates', function (Blueprint $table) {
@@ -135,9 +136,11 @@ class AccountsTreeTest extends TestCase
         self::assertSame(0.0, (float) $account->budget);
 
         DB::table('accounts')->where('id', $account->id)->update(['opening_balance' => 250, 'budget' => 800]);
+        DB::table('accounts')->where('id', $account->id)->update(['name' => 'Company cash']);
         $service->provisionTenant($tenantId);
 
         $account = DB::table('accounts')->where('id', $account->id)->first();
+        self::assertSame('Company cash', $account->name);
         self::assertSame(250.0, (float) $account->opening_balance);
         self::assertSame(800.0, (float) $account->budget);
     }
@@ -186,13 +189,98 @@ class AccountsTreeTest extends TestCase
 
         $this->putJson('/api/accounts/'.$accountId, [
             'acc_no' => '1101',
-            'name' => 'Renamed shared cash',
+            'name' => 'Company cash',
+            'type' => 'أصول',
+            'opening_balance' => 250,
+            'budget' => 800,
+        ])->assertOk();
+
+        $this->assertDatabaseHas('accounts', [
+            'id' => $accountId,
+            'tenant_id' => $tenantId,
+            'name' => 'Company cash',
+            'is_system' => true,
+        ]);
+
+        $this->putJson('/api/accounts/'.$accountId, [
+            'acc_no' => '1102',
+            'name' => 'Company cash',
             'type' => 'أصول',
             'opening_balance' => 250,
             'budget' => 800,
         ])->assertUnprocessable();
 
         $this->deleteJson('/api/accounts/'.$accountId)->assertStatus(400);
+    }
+
+    public function test_admin_can_create_and_view_a_subaccount_under_its_parent(): void
+    {
+        $tenantId = DB::table('tenants')->insertGetId(['name' => 'Company', 'status' => true]);
+        $admin = User::withoutGlobalScopes()->create([
+            'name' => 'Company Admin',
+            'username' => 'subaccount-admin',
+            'email' => 'subaccount-admin@example.test',
+            'password' => Hash::make('StrongPass123'),
+            'role' => 'admin',
+            'status' => true,
+            'tenant_id' => $tenantId,
+        ]);
+        $this->grantAllSystemPermissions($admin);
+        $parentId = DB::table('accounts')->insertGetId([
+            'tenant_id' => $tenantId,
+            'acc_no' => '1101',
+            'name' => 'Cash',
+            'type' => 'أصول',
+            'opening_balance' => 0,
+            'budget' => 0,
+            'is_system' => true,
+        ]);
+
+        $response = $this->actingAs($admin, 'admin')
+            ->postJson('/api/accounts', [
+                'acc_no' => '110101',
+                'name' => 'Main safe',
+                'parent_account_id' => $parentId,
+            ])
+            ->assertOk();
+        $childId = (int) $response->json('id');
+
+        $this->assertDatabaseHas('accounts', [
+            'tenant_id' => $tenantId,
+            'acc_no' => '110101',
+            'name' => 'Main safe',
+            'type' => 'أصول',
+            'parent_account_id' => $parentId,
+        ]);
+
+        $this->putJson('/api/accounts/'.$childId, [
+            'acc_no' => '110101',
+            'name' => 'Main safe renamed',
+            'type' => 'أصول',
+        ])->assertOk();
+        $this->assertDatabaseHas('accounts', [
+            'id' => $childId,
+            'parent_account_id' => $parentId,
+            'name' => 'Main safe renamed',
+        ]);
+
+        $this->getJson('/api/accounts/tree')
+            ->assertOk()
+            ->assertJsonPath('tree.0.children.0.children.0.tree_children.0.name', 'Main safe renamed');
+
+        $this->postJson('/api/accounts', [
+            'acc_no' => '110102',
+            'name' => 'Invalid child',
+            'parent_account_id' => $parentId,
+            'type' => 'مصروفات',
+        ])->assertUnprocessable();
+
+        $this->putJson('/api/accounts/'.$parentId, [
+            'acc_no' => '1101',
+            'name' => 'Cash',
+            'type' => 'أصول',
+            'parent_account_id' => $childId,
+        ])->assertUnprocessable();
     }
 
     public function test_tree_rejects_requests_without_a_company_context(): void

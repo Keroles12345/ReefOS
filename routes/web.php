@@ -5,9 +5,14 @@ use App\Http\Controllers\Admin\CompanyStatementController;
 use App\Http\Controllers\Admin\OperationResourcesController;
 use App\Http\Controllers\Admin\TripHotelReportController;
 use App\Http\Controllers\Admin\SupplierAccountingController;
+use App\Http\Controllers\Admin\SupplierBalanceController;
+use App\Http\Controllers\Admin\SupplierBookingStatementController;
+use App\Http\Controllers\Admin\SupplierPurchaseController;
+use App\Http\Controllers\Admin\InventoryController;
 use App\Http\Controllers\Admin\UserPermissionController;
 use App\Http\Controllers\Staff\StaffAuthController;
 use App\Http\Controllers\Staff\StaffController;
+use App\Http\Controllers\Staff\StaffBookingsController;
 use App\Http\Controllers\Staff\StaffOperations;
 use App\Http\Controllers\DailyOpsController;
 use App\Http\Controllers\OperationAssignmentController;
@@ -77,6 +82,19 @@ Route::middleware(['StaffSales', 'system-permission'])->group(function () {
     ->name('operatoins.dashboard');
     Route::get('/staff/operations', [StaffController::class, 'showdashboard'])
     ->name('dashboard');
+   Route::get('/staff/bookings', [StaffBookingsController::class, 'index'])
+    ->name('staff.bookings.index');
+   Route::get('/staff/bookings/feed', [StaffBookingsController::class, 'feed'])
+    ->name('staff.bookings.feed');
+   Route::get('/staff/bookings/{operation}', [StaffBookingsController::class, 'show'])
+    ->whereNumber('operation')
+    ->name('staff.bookings.show');
+   Route::get('/staff/bookings/{operation}/edit', [StaffBookingsController::class, 'edit'])
+    ->whereNumber('operation')
+    ->name('staff.bookings.edit');
+   Route::put('/staff/bookings/{operation}', [StaffBookingsController::class, 'update'])
+    ->whereNumber('operation')
+    ->name('staff.bookings.update');
    Route::post('/staff/logout', [StaffController::class, 'logout'])
     ->name('staff.logout');
    Route::get('/staff/operation/create/{trip}', [StaffOperations::class, 'store'])->name('create.operations');
@@ -126,6 +144,19 @@ Route::get('/ticket/{token}', [StaffOperations::class, 'showTicket'])
 Route::middleware(['accounting-role:admin,accountant,viewer,account_user', 'system-permission'])->group(function () {
 
     Route::get('/accounting', [AccountingController::class, 'dashboard'])->name('accounting.home');
+    Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+    Route::post('/inventory/items', [InventoryController::class, 'storeItem'])
+        ->middleware('accounting-role:admin,accountant')
+        ->name('inventory.items.store');
+    Route::put('/inventory/items/{item}', [InventoryController::class, 'updateItem'])
+        ->middleware('accounting-role:admin,accountant')
+        ->name('inventory.items.update');
+    Route::post('/inventory/purchases', [InventoryController::class, 'purchase'])
+        ->middleware('accounting-role:admin,accountant')
+        ->name('inventory.purchases.store');
+    Route::post('/inventory/withdrawals', [InventoryController::class, 'withdraw'])
+        ->middleware('accounting-role:admin,accountant')
+        ->name('inventory.withdrawals.store');
     Route::get('/employee-custody', [EmployeeCustodyController::class, 'index'])
         ->middleware('accounting-role:admin,accountant')
         ->name('employee-custody.index');
@@ -202,7 +233,9 @@ Route::middleware(['accounting-role:admin,accountant,viewer,account_user', 'syst
         Route::post('/regions/{id}/deactivate', [AccountingController::class, 'deactivateRegion'])->middleware('accounting-role:admin');
         Route::post('/regions/{id}/activate', [AccountingController::class, 'activateRegion'])->middleware('accounting-role:admin');
         Route::delete('/regions/{id}', [AccountingController::class, 'deleteRegion'])->middleware('accounting-role:admin');
-        Route::post('/settings', [AccountingController::class, 'saveSettings'])->middleware('accounting-role:admin');
+        Route::post('/settings', [AccountingController::class, 'saveSettings'])
+            ->middleware('accounting-role:admin')
+            ->name('settings.save');
         Route::post('/backup', [AccountingController::class, 'createBackup'])->middleware('accounting-role:admin');
         Route::get('/backups', [AccountingController::class, 'backups'])->middleware('accounting-role:admin');
         Route::get('/backups/{name}', [AccountingController::class, 'downloadBackup'])->middleware('accounting-role:admin');
@@ -234,7 +267,33 @@ Route::middleware(['admin', 'system-permission'])->group(function(){
  Route::get('/admin/dashboard', [AdminController::class, 'showdashboard'])
     ->name('admin.dashboard');
 });
+Route::middleware(['accounting-role:admin,accountant', 'system-permission'])->group(function () {
+    Route::get('/operation-resources/suppliers/purchases', [SupplierPurchaseController::class, 'index'])
+        ->name('accounting.suppliers.purchases');
+    Route::get('/operation-resources/suppliers/purchases/statement', [SupplierPurchaseController::class, 'statement'])
+        ->name('accounting.suppliers.purchases.statement');
+    Route::post('/operation-resources/suppliers/purchases', [SupplierPurchaseController::class, 'store'])
+        ->name('accounting.suppliers.purchases.store');
+    Route::post('/operation-resources/suppliers/purchases/{purchase}/pay', [SupplierPurchaseController::class, 'pay'])
+        ->name('accounting.suppliers.purchases.pay');
+    Route::get('/operation-resources/suppliers/balances', [SupplierBalanceController::class, 'index'])
+        ->name('accounting.suppliers.balances');
+    Route::get('/operation-resources/suppliers/balances/export.xlsx', [SupplierBalanceController::class, 'export'])
+        ->name('accounting.suppliers.balances.export');
+    Route::get('/operation-resources/suppliers/{supplier}/statement', [SupplierAccountingController::class, 'statement'])
+        ->name('accounting.suppliers.statement');
+    Route::get('/operation-resources/suppliers/{supplier}/statement/export.xlsx', [SupplierAccountingController::class, 'exportStatement'])
+        ->name('accounting.suppliers.statement.export');
+    Route::get('/operation-resources/suppliers/{supplier}/transactions/create/{type}', [SupplierAccountingController::class, 'createTransaction'])
+        ->name('accounting.suppliers.transactions.create');
+    Route::post('/operation-resources/suppliers/{supplier}/transactions/{type}', [SupplierAccountingController::class, 'storeTransaction'])
+        ->name('accounting.suppliers.transactions.store');
+    Route::post('/operation-resources/suppliers/{supplier}/transactions/{transaction}/reverse', [SupplierAccountingController::class, 'reverse'])
+        ->name('accounting.suppliers.transactions.reverse');
+});
  Route::middleware(['accounting-role:admin', 'system-permission'])->group(function () {
+     Route::get('/operation-resources/suppliers/booking-statements', [SupplierBookingStatementController::class, 'index'])
+         ->name('accounting.suppliers.booking-statements');
      Route::get('/operation-resources/companies/statements', [CompanyStatementController::class, 'index'])
          ->name('accounting.company-statements');
      Route::post('/operation-resources/companies/statements/transfers', [CompanyStatementController::class, 'transfer'])
@@ -254,16 +313,6 @@ Route::middleware(['admin', 'system-permission'])->group(function(){
      Route::delete('/operation-resources/suppliers/{supplier}', [OperationResourcesController::class, 'archiveSupplier'])->name('accounting.suppliers.destroy');
      Route::post('/operation-resources/suppliers/{supplier}/account', [SupplierAccountingController::class, 'linkAccount'])
          ->name('accounting.suppliers.link-account');
-     Route::get('/operation-resources/suppliers/{supplier}/statement', [SupplierAccountingController::class, 'statement'])
-         ->name('accounting.suppliers.statement');
-     Route::get('/operation-resources/suppliers/{supplier}/statement/export.xlsx', [SupplierAccountingController::class, 'exportStatement'])
-         ->name('accounting.suppliers.statement.export');
-     Route::get('/operation-resources/suppliers/{supplier}/transactions/create/{type}', [SupplierAccountingController::class, 'createTransaction'])
-         ->name('accounting.suppliers.transactions.create');
-     Route::post('/operation-resources/suppliers/{supplier}/transactions/{type}', [SupplierAccountingController::class, 'storeTransaction'])
-         ->name('accounting.suppliers.transactions.store');
-     Route::post('/operation-resources/suppliers/{supplier}/transactions/{transaction}/reverse', [SupplierAccountingController::class, 'reverse'])
-         ->name('accounting.suppliers.transactions.reverse');
      Route::get('/operation-resources/companies', [OperationResourcesController::class, 'companies'])->name('accounting.companies');
      Route::post('/operation-resources/companies', [OperationResourcesController::class, 'storeCompany'])->name('accounting.companies.store');
      Route::put('/operation-resources/companies/{company}', [OperationResourcesController::class, 'updateCompany'])->name('accounting.companies.update');

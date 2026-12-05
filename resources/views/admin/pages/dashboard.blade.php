@@ -29,6 +29,9 @@
   @systemPermission('companies', 'view')
   <a href="{{ route('accounting.company-statements') }}" class="btn btn-teal">🧾 {{ __('كشف أرصدة حجوزات الشركات') }}</a>
   @endsystemPermission
+  @systemPermission('supplier_balances', 'view')
+  <a href="{{ route('accounting.suppliers.booking-statements') }}" class="btn btn-teal">🧾 {{ __('كشف أرصدة حجوزات الموردين') }}</a>
+  @endsystemPermission
   @endif
   @systemPermission('boat_revenues', 'view')
   <a href="{{ route('boat-revenues.index') }}" class="btn btn-teal">⛵ {{ __('إيرادات المراكب') }}</a>

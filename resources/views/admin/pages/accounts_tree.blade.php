@@ -11,7 +11,7 @@
       <button class="btn btn-dark btn-sm" onclick="expandAll()">⬇️ تفريع الكل</button>
       <button class="btn btn-dark btn-sm" onclick="collapseAll()">⬆️ طي الكل</button>
       <a class="btn btn-gold btn-sm" href="/accounts">📚 العرض المسطح</a>
-      @if($user->role === 'admin')
+      @if($user->role === 'admin' && \App\Support\SystemPermissions::allows($user, 'accounts', 'delete'))
       <button class="btn btn-red btn-sm" onclick="wipeTree()">🗑️ مسح الشجرة كاملة</button>
       @endif
     </div>
@@ -25,11 +25,10 @@
 @section('scripts')
 <script>
 let TREE = [];
-@if(in_array($user->role, ['admin', 'accountant', 'account_user'], true))
-const CAN_MANAGE_ACCOUNTS = true;
-@else
-const CAN_MANAGE_ACCOUNTS = false;
-@endif
+@php($canManageAccountRoles = in_array($user->role, ['admin', 'accountant', 'account_user'], true))
+const CAN_CREATE_ACCOUNTS = @json($canManageAccountRoles && \App\Support\SystemPermissions::allows($user, 'accounts', 'create'));
+const CAN_EDIT_ACCOUNTS = @json($canManageAccountRoles && \App\Support\SystemPermissions::allows($user, 'accounts', 'update'));
+const CAN_DELETE_ACCOUNTS = @json($user->role === 'admin' && \App\Support\SystemPermissions::allows($user, 'accounts', 'delete'));
 
 async function loadTree() {
   try {
@@ -61,7 +60,7 @@ function renderTree(tree) {
               <span class="tw-arrow">▾</span>
               <span class="tw-icon">🗂️</span>
               <b>${esc(treeText(g.label))}</b>
-              <span class="tw-count">${formatAccountCount(g.children.reduce((count, account) => count + 1 + (account.tree_children?.length || 0), 0))}</span>
+              <span class="tw-count">${formatAccountCount(g.children.reduce((count, account) => count + countAccountNodes(account), 0))}</span>
             </div>
             <div class="tree-children">
               ${g.children.map(renderAccountNode).join('')}
@@ -79,6 +78,7 @@ function renderAccountNode(account) {
     acc_no: account.acc_no,
     name: account.name,
     type: account.type,
+    parent_account_id: account.parent_account_id,
     opening_balance: account.opening_balance,
     budget: account.budget,
     is_system: account.is_system
@@ -97,10 +97,11 @@ function renderAccountNode(account) {
         <span class="tw-budget">${openingLabel}: ${fmt(Math.abs(openingBalance))}</span>
         <span class="tw-budget">الرصيد الحالي ${currentSide}: ${fmt(Math.abs(currentBalance))}</span>
         ${account.budget > 0 ? `<span class="tw-budget">ميزانية: ${fmt(account.budget)}</span>` : ''}
-        ${CAN_MANAGE_ACCOUNTS ? `
+        ${(CAN_CREATE_ACCOUNTS || CAN_EDIT_ACCOUNTS || (CAN_DELETE_ACCOUNTS && !isProtectedAccount)) ? `
         <span class="tree-act">
-          <button class="btn btn-sm btn-dark act-btn" title="تعديل تفاصيل الشركة" onclick='event.stopPropagation(); editAcc(${editData})'>✏️</button>
-          ${isProtectedAccount ? '<span class="tree-act hint">حساب أساسي مشترك</span>' : `<button class="btn btn-sm btn-red act-btn" title="حذف" onclick="event.stopPropagation(); delTreeAcc(${account.id}, '${esc(account.acc_no)}')">🗑️</button>`}
+          ${CAN_CREATE_ACCOUNTS ? `<button class="btn btn-sm btn-teal act-btn" title="إضافة حساب فرعي" onclick="event.stopPropagation(); addTreeChild(${account.id})">➕</button>` : ''}
+          ${CAN_EDIT_ACCOUNTS ? `<button class="btn btn-sm btn-dark act-btn" title="تعديل" onclick='event.stopPropagation(); editAcc(${editData})'>✏️</button>` : ''}
+          ${CAN_DELETE_ACCOUNTS && !isProtectedAccount ? `<button class="btn btn-sm btn-red act-btn" title="حذف" onclick="event.stopPropagation(); delTreeAcc(${account.id}, '${esc(account.acc_no)}')">🗑️</button>` : ''}
         </span>
         ` : ''}
       </div>
@@ -119,8 +120,12 @@ function formatAccountCount(count) {
 function countChildren(node) {
   return node.children.reduce((count, child) => {
     const nodes = child.children || [];
-    return count + nodes.reduce((total, account) => total + 1 + (account.tree_children?.length || 0), 0);
+    return count + nodes.reduce((total, account) => total + countAccountNodes(account), 0);
   }, 0);
+}
+
+function countAccountNodes(account) {
+  return 1 + (account.tree_children || []).reduce((count, child) => count + countAccountNodes(child), 0);
 }
 
 function toggleNext(row) {
@@ -158,6 +163,10 @@ function collapseAll() {
 
 function editAcc(a) {
   window.location.href = '/accounts?q=' + encodeURIComponent(a.acc_no || '') + '&edit=1';
+}
+
+function addTreeChild(parentId) {
+  window.location.href = '/accounts?parent_id=' + encodeURIComponent(parentId) + '&create=1';
 }
 
 async function delTreeAcc(id, no) {

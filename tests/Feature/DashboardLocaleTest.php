@@ -89,7 +89,9 @@ class DashboardLocaleTest extends TestCase
         app()->setLocale('ar');
 
         $this->assertStringContainsString('onclick="toggleNext(this)"', $rendered);
-        $this->assertStringContainsString('CAN_MANAGE_ACCOUNTS = false', $rendered);
+        $this->assertStringContainsString('CAN_CREATE_ACCOUNTS = false', $rendered);
+        $this->assertStringContainsString('CAN_EDIT_ACCOUNTS = false', $rendered);
+        $this->assertStringContainsString('CAN_DELETE_ACCOUNTS = false', $rendered);
         $this->assertStringContainsString('Opening credit', $rendered);
         $this->assertStringContainsString('Opening debit', $rendered);
         $this->assertStringContainsString('Balanced', $rendered);

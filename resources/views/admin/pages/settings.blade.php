@@ -23,6 +23,9 @@
         <input id="s-from" type="date" value="{{ $periodFrom }}"></div>
       <div class="field"><label>نهاية فترة التقارير</label>
         <input id="s-to" type="date" value="{{ $periodTo }}"></div>
+      <p>
+        تُنشأ حسابات مصروف تشغيل المراكب الخارجية ومصروف تشغيل السيارات الخارجية تلقائيًا عند ترحيل أول عملية بها موارد خارجية، ويُختار الحساب المناسب حسب نوع المورد.
+      </p>
       @systemPermission('settings', 'update')
       <button class="btn btn-gold" onclick="saveSettings()">💾 حفظ الإعدادات</button>
       @endsystemPermission
@@ -192,19 +195,19 @@ renderSigs();
 
 async function saveSettings() {
   try {
-    const sigs = SIGS.map((s, i) => {
-      const row = document.querySelector(`.sig-row[data-i="${i}"]`);
-      return {
-        title: row ? row.querySelector('.sig-title').value.trim() : s.title,
-        name: row ? row.querySelector('.sig-name').value.trim() : s.name,
-      };
-    }).filter(s => s.title && s.name);
-    await api('/api/settings', { method: 'POST', body: {
+    const payload = {
       company_name: $('#s-company').value.trim(),
       period_from: $('#s-from').value,
       period_to: $('#s-to').value,
-      signatures: sigs,
-    }});
+      signatures: SIGS.map((s, i) => {
+        const row = document.querySelector(`.sig-row[data-i="${i}"]`);
+        return {
+          title: row ? row.querySelector('.sig-title').value.trim() : s.title,
+          name: row ? row.querySelector('.sig-name').value.trim() : s.name,
+        };
+      }).filter(s => s.title && s.name),
+    };
+    await api('/api/settings', { method: 'POST', body: payload });
     toast('تم حفظ الإعدادات');
   } catch (e) { toast(e.message, 'err'); }
 }

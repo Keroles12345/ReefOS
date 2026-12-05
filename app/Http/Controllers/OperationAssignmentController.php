@@ -12,6 +12,7 @@ use App\Services\BookingLifecycleService;
 use App\Services\BookingNotificationDispatcher;
 use App\Services\EmployeeCustodyService;
 use App\Services\OperationRevenueAccountService;
+use App\Services\OperationSupplierCostService;
 use App\Services\StaffRegionAccess;
 use App\Support\TenantContext;
 use App\Support\TenantDatabase;
@@ -48,6 +49,13 @@ class OperationAssignmentController extends Controller
             )
             ->when($request->filled('date'), fn ($q) => $q->whereDate('operation_assignments.assign_date', $request->input('date')))
             ->when($request->filled('type'), fn ($q) => $q->where('operation_assignments.type', $request->input('type')))
+            ->when(
+                Schema::hasColumn('operations', 'without_transfer'),
+                fn ($q) => $q->where(function ($q) {
+                    $q->where('operation_assignments.type', '!=', 'vehicle')
+                        ->orWhereHas('operation', fn ($operationQuery) => $operationQuery->where('without_transfer', false));
+                }),
+            )
             ->when($request->filled('search'), fn ($q) => $q->where('operations.booking_id', 'like', '%'.$request->input('search').'%'))
             ->orderByDesc('operation_assignments.assign_date')->orderByDesc('operation_assignments.id');
 
@@ -120,6 +128,7 @@ class OperationAssignmentController extends Controller
         Request $request,
         OperationRevenueAccountService $revenueAccounts,
         EmployeeCustodyService $custodyAccounts,
+        ?OperationSupplierCostService $supplierCosts = null,
     ) {
         $data = $request->validate([
             'operation_ids' => ['required', 'array', 'min:1', 'max:100'],
@@ -129,7 +138,7 @@ class OperationAssignmentController extends Controller
             'collected_amounts.*' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
         ]);
 
-        $summary = DB::transaction(function () use ($data, $revenueAccounts, $custodyAccounts): array {
+        $summary = DB::transaction(function () use ($data, $revenueAccounts, $custodyAccounts, $supplierCosts): array {
             $region = TenantDatabase::table('regions')->where('name', $data['region'])->where('is_active', true)->first();
             if (! $region) {
                 throw ValidationException::withMessages(['region' => 'المنطقة المحددة غير مفعّلة. اختر منطقة مفعّلة.']);
@@ -137,6 +146,7 @@ class OperationAssignmentController extends Controller
 
             $operations = operations::query()
                 ->whereIn('id', $data['operation_ids'])
+                ->orderBy('id')
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
@@ -208,24 +218,49 @@ class OperationAssignmentController extends Controller
                 }
 
                 $resources = TenantDatabase::table('operation_assignments as oa')
+                    ->join('operations as assigned_operations', 'assigned_operations.id', '=', 'oa.operation_id')
+                    ->join('trips as assigned_trips', 'assigned_trips.id', '=', 'assigned_operations.id_trip')
                     ->leftJoin('boats as b', function ($join) {
-                        $join->on('b.id', '=', 'oa.resource_id')->where('oa.type', 'boat');
+                        $join->on('b.id', '=', 'oa.resource_id')
+                            ->where('b.tenant_id', TenantContext::id())
+                            ->where('oa.type', 'boat');
                     })
                     ->leftJoin('vehicles as v', function ($join) {
-                        $join->on('v.id', '=', 'oa.resource_id')->where('oa.type', 'vehicle');
+                        $join->on('v.id', '=', 'oa.resource_id')
+                            ->where('v.tenant_id', TenantContext::id())
+                            ->where('oa.type', 'vehicle');
                     })
                     ->where('oa.operation_id', $operation->id)
                     ->whereIn('oa.type', ['boat', 'vehicle'])
                     ->select(
+                        'oa.id as assignment_id',
                         'oa.type as resource_type',
                         'oa.resource_id',
+                        'assigned_trips.region_id as operation_region_id',
                         DB::raw("CASE WHEN oa.type = 'boat' THEN b.name ELSE v.name END as resource_name"),
                         DB::raw("CASE WHEN oa.type = 'boat' THEN b.ownership_type ELSE v.ownership_type END as ownership_type"),
+                        DB::raw("CASE WHEN oa.type = 'boat' THEN b.region_id ELSE v.region_id END as resource_region_id"),
                     )
-                    ->distinct()
                     ->orderBy('oa.type')
                     ->orderBy('oa.resource_id')
+                    ->orderBy('oa.id')
                     ->get();
+                $uniqueResources = $resources->unique(
+                    fn ($resource) => $resource->resource_type.':'.$resource->resource_id,
+                )->values();
+                if ($uniqueResources->contains(fn ($resource) =>
+                    $resource->resource_name === null
+                    || ! in_array($resource->ownership_type, ['internal', 'external'], true)
+                    || (int) $resource->resource_region_id !== (int) $resource->operation_region_id
+                )) {
+                    throw ValidationException::withMessages([
+                        'operation_ids' => 'An assigned resource is missing or does not belong to the active tenant or operation region.',
+                    ]);
+                }
+                $boats = $uniqueResources->where('resource_type', 'boat')->values();
+                $revenueResources = $boats->isNotEmpty()
+                    ? $boats
+                    : $uniqueResources->where('resource_type', 'vehicle')->values();
                 $isExternal = $resources->contains(fn ($resource) => $resource->ownership_type === 'external');
 
                 $operationTotal = (float) $operation->amount_total;
@@ -271,8 +306,8 @@ class OperationAssignmentController extends Controller
                         'amount' => $amount,
                     ];
                 } else {
-                    $sharesInCents = $this->splitAmountCents((int) round($amount * 100), $resources->count());
-                    foreach ($resources->values() as $index => $resource) {
+                    $sharesInCents = $this->splitAmountCents((int) round($amount * 100), $revenueResources->count());
+                    foreach ($revenueResources as $index => $resource) {
                         $shareCents = $sharesInCents[$index];
                         if ($shareCents === 0) {
                             continue;
@@ -297,7 +332,7 @@ class OperationAssignmentController extends Controller
                 }
 
                 $now = now();
-                $resourceNames = $resources->pluck('resource_name')->implode('، ');
+                $resourceNames = $uniqueResources->pluck('resource_name')->implode('، ');
                 $description = 'إيراد عملية '.$operation->booking_id;
                 if ($paidAccountId !== $cashAccountId) {
                     $description .= ' - تحصيل بعهدة '.$employee->name;
@@ -338,6 +373,13 @@ class OperationAssignmentController extends Controller
                 }
                 TenantDatabase::table('journal_lines')->insert($lines);
                 operations::whereKey($operation->id)->update(['accounting_entry_id' => $entryId]);
+                if ($isExternal) {
+                    ($supplierCosts ?? app(OperationSupplierCostService::class))->postExternalLiabilities(
+                        $operation,
+                        (int) $entryId,
+                        (string) $region->name,
+                    );
+                }
                 if ($collectedAmount > 0) {
                     $collectedBaseAmount = $operationTotal > 0
                         ? round($collectedAmount * $operationTotal / $amount, 2)
@@ -380,7 +422,7 @@ class OperationAssignmentController extends Controller
                 TenantDatabase::table('audit_log')->insert([
                     'user' => auth()->user()->name,
                     'action' => 'ترحيل إيراد عملية',
-                    'details' => $operation->booking_id.' — '.$amount.' — '.($isExternal ? 'مركب خارجي' : 'تشغيل داخلي').' — '.$movementNo,
+                    'details' => $operation->booking_id.' — '.$amount.' — '.($isExternal ? 'مورد خارجي' : 'تشغيل داخلي').' — '.$movementNo,
                     'at' => $now,
                 ]);
             }
@@ -389,7 +431,7 @@ class OperationAssignmentController extends Controller
         });
 
         return redirect()->route('operation-assignments.index')
-            ->with('status', "تم ترحيل {$summary['internal']} عملية داخلية و{$summary['external']} عملية بمركب خارجي إلى الحسابات.");
+            ->with('status', "تم ترحيل {$summary['internal']} عملية داخلية و{$summary['external']} عملية بموارد خارجية إلى الحسابات.");
     }
 
     public function create()
@@ -400,8 +442,11 @@ class OperationAssignmentController extends Controller
     public function store(Request $request)
     {
         $validated = $this->validateAssignment($request);
-        $this->assertValidLinks($validated);
-        OperationAssignment::create($validated);
+        DB::transaction(function () use ($validated): void {
+            $this->lockAccessibleUnpostedOperation((int) $validated['operation_id']);
+            $this->assertValidLinks($validated);
+            OperationAssignment::create($validated);
+        });
 
         return redirect()->route('operation-assignments.index')->with('status', 'Assignment created successfully.');
     }
@@ -415,10 +460,29 @@ class OperationAssignmentController extends Controller
 
     public function update(Request $request, OperationAssignment $operationAssignment)
     {
-        $this->assertAssignmentAccess($operationAssignment);
         $validated = $this->validateAssignment($request, $operationAssignment);
-        $this->assertValidLinks($validated, $operationAssignment);
-        $operationAssignment->update($validated);
+        DB::transaction(function () use ($validated, $operationAssignment): void {
+            $expectedOldOperationId = (int) $operationAssignment->operation_id;
+            $operationIds = [$expectedOldOperationId, (int) $validated['operation_id']];
+            sort($operationIds);
+            foreach (array_unique($operationIds) as $operationId) {
+                $this->lockAccessibleUnpostedOperation($operationId);
+            }
+
+            $lockedAssignment = OperationAssignment::query()
+                ->whereKey($operationAssignment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ((int) $lockedAssignment->operation_id !== $expectedOldOperationId) {
+                throw ValidationException::withMessages([
+                    'operation_id' => 'The assignment changed while it was being updated. Reload and retry.',
+                ]);
+            }
+            $this->assertAssignmentAccess($lockedAssignment);
+
+            $this->assertValidLinks($validated, $lockedAssignment);
+            $lockedAssignment->update($validated);
+        });
 
         return redirect()->route('operation-assignments.index')->with('status', 'Assignment updated successfully.');
     }
@@ -428,11 +492,20 @@ class OperationAssignmentController extends Controller
         BookingLifecycleService $lifecycle,
         BookingNotificationDispatcher $notifications,
     ) {
-        $this->assertAssignmentAccess($operationAssignment);
-        $operationId = $operationAssignment->operation_id;
-        $this->assertOperationUnposted($operationId);
-        $operation = operations::findOrFail($operationId);
-        $cancelled = DB::transaction(function () use ($operationAssignment, $operation, $lifecycle): operations {
+        $cancelled = DB::transaction(function () use ($operationAssignment, $lifecycle): operations {
+            $expectedOperationId = (int) $operationAssignment->operation_id;
+            $operation = $this->lockAccessibleUnpostedOperation($expectedOperationId);
+            $lockedAssignment = OperationAssignment::query()
+                ->whereKey($operationAssignment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ((int) $lockedAssignment->operation_id !== $expectedOperationId) {
+                throw ValidationException::withMessages([
+                    'operation_id' => 'The assignment changed while it was being deleted. Reload and retry.',
+                ]);
+            }
+            $this->assertAssignmentAccess($lockedAssignment);
+
             if ($operation->booking_status !== 'cancelled') {
                 if (! in_array($operation->booking_status, ['pending', 'confirmed'], true)) {
                     throw ValidationException::withMessages([
@@ -451,7 +524,7 @@ class OperationAssignmentController extends Controller
                 );
             }
 
-            $operationAssignment->delete();
+            $lockedAssignment->delete();
             $operation->status = 'cancel';
             $operation->save();
 
@@ -485,12 +558,18 @@ class OperationAssignmentController extends Controller
         if (Schema::hasColumn('operations', 'custom_hotel_name')) {
             $operationColumns[] = 'operations.custom_hotel_name';
         }
+        if (Schema::hasColumn('operations', 'without_transfer')) {
+            $operationColumns[] = 'operations.without_transfer';
+        }
         $operation = StaffRegionAccess::operationQuery(Auth::guard('staff')->user())
             ->join('trips', 'trips.id', '=', 'operations.id_trip')
             ->where('operations.id', $data['operation_id'])
             ->where('operations.status', 'complete')
             ->first($operationColumns);
         abort_unless($operation, 422, 'The selected operation is invalid.');
+        if ($data['type'] === 'vehicle' && (bool) ($operation->without_transfer ?? false)) {
+            abort(422, 'لا يمكن توزيع سيارة على حجز بدون ترانسفير.');
+        }
         if (
             $data['type'] === 'vehicle'
             && empty($operation->trip_hotel_id)
@@ -527,13 +606,18 @@ class OperationAssignmentController extends Controller
 
     private function formData(OperationAssignment $assignment): array
     {
+        $operationColumns = ['id', 'booking_id', 'trip_date'];
+        if (Schema::hasColumn('operations', 'without_transfer')) {
+            $operationColumns[] = 'without_transfer';
+        }
+
         return [
             'assignment' => $assignment,
             'operations' => StaffRegionAccess::operationQuery(Auth::guard('staff')->user())
                 ->where('status', 'complete')
                 ->whereNull('accounting_entry_id')
                 ->orderByDesc('trip_date')
-                ->get(['id', 'booking_id', 'trip_date']),
+                ->get($operationColumns),
             'boats' => StaffRegionAccess::boatQuery(Auth::guard('staff')->user())
                 ->orderBy('name')->get(['id', 'name', 'code', 'region_id']),
             'vehicles' => StaffRegionAccess::vehicleQuery(Auth::guard('staff')->user())
@@ -615,5 +699,24 @@ class OperationAssignmentController extends Controller
                 'operation_id' => 'لا يمكن تعديل أو حذف تعيينات عملية سبق ترحيلها إلى الحسابات.',
             ]);
         }
+
+    }
+
+    private function lockAccessibleUnpostedOperation(int $operationId): operations
+    {
+        $operation = operations::query()->whereKey($operationId)->lockForUpdate()->first();
+        abort_unless($operation, 404);
+        $this->assertAssignmentOperationAccess($operationId);
+        $this->assertOperationUnposted($operationId);
+
+        return $operation;
+    }
+
+    private function assertAssignmentOperationAccess(int $operationId): void
+    {
+        $accessible = StaffRegionAccess::operationQuery(Auth::guard('staff')->user())
+            ->whereKey($operationId)
+            ->exists();
+        abort_unless($accessible, 404);
     }
 }

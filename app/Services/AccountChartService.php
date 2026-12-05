@@ -14,7 +14,6 @@ class AccountChartService
                 ->where('acc_no', $template->acc_no);
             if ($query->exists()) {
                 $query->update([
-                    'name' => $template->name,
                     'type' => $template->type,
                     'is_system' => true,
                     'updated_at' => now(),

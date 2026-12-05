@@ -54,6 +54,8 @@ import Sortable from 'sortablejs';
             const type = column?.dataset.type;
             if (!type) return true;
 
+            if (type === 'vehicle' && dragged.dataset.withoutTransfer === '1') return false;
+
             return column.dataset.regionId === dragged.dataset.regionId
                 && !operationAssignedElsewhereOfType(type, dragged.dataset.operationId, dragged);
         };

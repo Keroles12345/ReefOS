@@ -77,6 +77,14 @@
     <div class="boat-revenue-label">إجمالي إيرادات كل المراكب في الفترة</div>
     <div class="boat-revenue-value">{{ number_format($periodTotal, 2) }} ج.م</div>
   </div>
+  <div class="boat-revenue-card">
+    <div class="boat-revenue-label">إيرادات المراكب الداخلية في الفترة</div>
+    <div class="boat-revenue-value">{{ number_format($internalRevenueTotal, 2) }} ج.م</div>
+  </div>
+  <div class="boat-revenue-card">
+    <div class="boat-revenue-label">إيرادات المراكب الخارجية في الفترة</div>
+    <div class="boat-revenue-value">{{ number_format($externalRevenueTotal, 2) }} ج.م</div>
+  </div>
   @if($selectedBoat)
     <div class="boat-revenue-card">
       <div class="boat-revenue-label">إيراد {{ $selectedBoat->name }}</div>

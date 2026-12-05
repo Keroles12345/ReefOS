@@ -644,14 +644,14 @@
                     </div>
                     <button
                         type="button"
-                        id="without-hotel-toggle"
+                        id="without-transfer-toggle"
                         class="ml-auto inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-black text-slate-700 transition hover:border-slate-400 hover:bg-slate-100"
-                        aria-pressed="{{ old('without_hotel') ? 'true' : 'false' }}"
+                        aria-pressed="{{ old('without_transfer') ? 'true' : 'false' }}"
                     >
-                        <span id="without-hotel-icon">○</span>
-                        بدون فندق وبيك اب
+                        <span id="without-transfer-icon">○</span>
+                        بدون ترانسفير
                     </button>
-                    <input type="hidden" name="without_hotel" id="without_hotel" value="{{ old('without_hotel') ? '1' : '0' }}">
+                    <input type="hidden" name="without_transfer" id="without_transfer" value="{{ old('without_transfer') ? '1' : '0' }}">
 
                 </div>
 
@@ -673,10 +673,11 @@
                             list="hotel-options"
                             placeholder="Select or type a hotel name"
                             autocomplete="off"
+                            required
                             value="{{ old('hotel_name') }}"
                         >
                         <p class="mt-1 text-xs text-slate-500">
-                            Select a listed hotel or type a hotel name. A pickup time is required for a hotel entered manually.
+                            Select a listed hotel or type a hotel name. A pickup time is required for manual hotels when transfer is enabled.
                         </p>
 
                         <input
@@ -705,7 +706,7 @@
 
 
                     {{-- Pickup Time --}}
-                    <div class="md:col-span-6">
+                    <div id="pickup-time-field" class="md:col-span-6">
 
                         <label class="form-label">
                             Pickup Time
@@ -867,6 +868,7 @@
 
                             <option
                                 value="{{ $currency['id'] }}"
+                                data-rate="{{ $currency['exchange_rate'] }}"
                                 {{ (string) old(
                                     'currency_id',
                                     $currency['code'] === 'EGP'
@@ -947,6 +949,7 @@
                             class="form-control"
                             value="{{ old('extra', 0) }}"
                             step="0.01"
+                            readonly
                         >
 
                     </div>
@@ -1165,6 +1168,37 @@
 
         const enableExtras = document.getElementById('enableExtras');
         const extrasContainer = document.getElementById('extrasContainer');
+        const extraAmount = document.getElementById('extra');
+        const currencySelect = document.getElementById('currency_id');
+        const guestInputs = ['adults', 'children', 'info']
+            .map(name => document.querySelector(`[name="${name}"]`));
+
+        function updateExtraAmount() {
+            if (!extraAmount) return;
+
+            const guestCount = guestInputs.reduce(
+                (total, input) => total + (input ? Number(input.value) || 0 : 0),
+                0
+            );
+            const selectedCurrency = currencySelect
+                ? currencySelect.selectedOptions[0]
+                : null;
+            const exchangeRate = Number(selectedCurrency?.dataset.rate) || 1;
+            const amount = Array.from(document.querySelectorAll('.extra-checkbox:checked'))
+                .reduce((total, checkbox) => {
+                    const unitPrice = Number(checkbox.dataset.extra) / exchangeRate;
+                    return total + Math.round(unitPrice * 100) / 100 * guestCount;
+                }, 0);
+
+            extraAmount.value = amount.toFixed(2);
+        }
+
+        guestInputs.forEach(input => input?.addEventListener('input', updateExtraAmount));
+        document.querySelectorAll('.extra-checkbox').forEach(checkbox => {
+            checkbox.addEventListener('change', updateExtraAmount);
+        });
+        currencySelect?.addEventListener('change', updateExtraAmount);
+        updateExtraAmount();
 
         if (enableExtras && extrasContainer) {
 
@@ -1198,44 +1232,42 @@
         const hotelName = document.getElementById('hotel_name');
         const hotelId = document.getElementById('hotel_id');
         const pickupTime = document.getElementById('pick_time');
-        const withoutHotel = document.getElementById('without_hotel');
-        const withoutHotelToggle = document.getElementById('without-hotel-toggle');
-        const withoutHotelIcon = document.getElementById('without-hotel-icon');
-        const hotelPickupFields = document.getElementById('hotel-pickup-fields');
+        const withoutTransfer = document.getElementById('without_transfer');
+        const withoutTransferToggle = document.getElementById('without-transfer-toggle');
+        const withoutTransferIcon = document.getElementById('without-transfer-icon');
+        const pickupTimeField = document.getElementById('pickup-time-field');
 
         const hotelOptions = document.querySelectorAll(
             '#hotel-options option'
         );
 
-        function syncWithoutHotel() {
-            const enabled = withoutHotel && withoutHotel.value === '1';
+        function syncWithoutTransfer() {
+            const enabled = withoutTransfer && withoutTransfer.value === '1';
 
-            if (withoutHotelToggle) {
-                withoutHotelToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-                withoutHotelToggle.classList.toggle('border-rose-400', enabled);
-                withoutHotelToggle.classList.toggle('bg-rose-50', enabled);
-                withoutHotelToggle.classList.toggle('text-rose-800', enabled);
-                if (withoutHotelIcon) withoutHotelIcon.textContent = enabled ? '✓' : '○';
+            if (withoutTransferToggle) {
+                withoutTransferToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+                withoutTransferToggle.classList.toggle('border-rose-400', enabled);
+                withoutTransferToggle.classList.toggle('bg-rose-50', enabled);
+                withoutTransferToggle.classList.toggle('text-rose-800', enabled);
+                if (withoutTransferIcon) withoutTransferIcon.textContent = enabled ? '✓' : '○';
             }
 
-            if (hotelPickupFields) {
-                hotelPickupFields.classList.toggle('hidden', enabled);
+            if (pickupTimeField) {
+                pickupTimeField.classList.toggle('hidden', enabled);
             }
 
-            if (enabled) {
-                if (hotelName) hotelName.value = '';
-                if (hotelId) hotelId.value = '';
-                if (pickupTime) pickupTime.value = '';
+            if (enabled && pickupTime) {
+                pickupTime.value = '';
             }
         }
 
-        if (withoutHotelToggle) {
-            withoutHotelToggle.addEventListener('click', function () {
-                withoutHotel.value = withoutHotel.value === '1' ? '0' : '1';
-                syncWithoutHotel();
+        if (withoutTransferToggle) {
+            withoutTransferToggle.addEventListener('click', function () {
+                withoutTransfer.value = withoutTransfer.value === '1' ? '0' : '1';
+                syncWithoutTransfer();
             });
         }
-        syncWithoutHotel();
+        syncWithoutTransfer();
 
         if (hotelName) {
 

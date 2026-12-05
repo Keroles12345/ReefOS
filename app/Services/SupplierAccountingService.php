@@ -8,31 +8,75 @@ use App\Support\TenantDatabase;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class SupplierAccountingService
 {
-    private const PARENT_NAMES = [
-        'ذمم الموردين',
-        'الموردون الدائنون',
-        'حسابات الموردين',
-        'Supplier Payables',
-        'Suppliers Payable',
-        'Trade Payables - Suppliers',
-    ];
+    private const PAYABLES_PARENT_NUMBER = '2101';
+
+    private const PAYABLES_PARENT_NAME = 'الموردون (الدائنون)';
 
     public function schemaReady(): bool
     {
         return Schema::hasColumn('accounts', 'is_supplier_account')
             && Schema::hasColumn('accounts', 'is_supplier_payables_parent')
             && Schema::hasColumn('accounts', 'parent_account_id')
+            && Schema::hasColumn('accounts', 'is_cashbox')
+            && Schema::hasColumn('accounts', 'is_active')
             && Schema::hasColumn('suppliers', 'account_id')
             && Schema::hasTable('supplier_transactions');
     }
 
     public function assertSchemaReady(): void
     {
-        abort_unless($this->schemaReady(), 503, 'ترحيلات محاسبة الموردين غير مطبقة.');
+        abort_unless(
+            $this->schemaReady(),
+            503,
+            'مخطط محاسبة الموردين غير مكتمل. تحقّق من ترحيلات 2026_11_30_000003_add_company_collection_and_account_designations.php و2026_12_01_000001_add_supplier_accounting.php قبل ترحيل تكاليف العمليات.',
+        );
+    }
+
+    public function assertPayablesParentReady(): void
+    {
+        $tenantId = TenantContext::id();
+        if (! TenantContext::isInitialized() || $tenantId === null || $tenantId < 1
+            || ! DB::table('tenants')->where('id', $tenantId)->where('status', true)->exists()) {
+            throw ValidationException::withMessages([
+                'supplier' => 'سياق الشركة غير صالح لحسابات الموردين.',
+            ]);
+        }
+
+        $this->exactPayablesParent($tenantId, false);
+    }
+
+    public function assertEligibleOperationExpenseAccount(int $accountId): object
+    {
+        $this->assertSchemaReady();
+
+        $tenantId = TenantContext::id();
+        if (! TenantContext::isInitialized() || $tenantId === null || $tenantId < 1
+            || ! DB::table('tenants')->where('id', $tenantId)->where('status', true)->exists()) {
+            throw ValidationException::withMessages([
+                'expense_account_id' => 'سياق الشركة غير صالح لاختيار حساب المصروف.',
+            ]);
+        }
+
+        $account = TenantDatabase::table('accounts')
+            ->where('id', $accountId)
+            ->lockForUpdate()
+            ->first();
+        if (! $account || (int) $account->tenant_id !== $tenantId
+            || $account->type !== 'مصروفات' || ! (bool) $account->is_active
+            || (bool) $account->is_supplier_account
+            || (bool) $account->is_supplier_payables_parent
+            || (bool) $account->is_cashbox) {
+            throw ValidationException::withMessages([
+                'expense_account_id' => 'حساب المصروف غير نشط أو غير صالح للشركة الحالية.',
+            ]);
+        }
+
+        return $account;
     }
 
     public function createSupplier(array $attributes): Supplier
@@ -45,12 +89,7 @@ class SupplierAccountingService
     public function ensureAccountForSupplier(Supplier $supplier): object
     {
         $this->assertSchemaReady();
-        $tenantId = TenantContext::id();
-        if ($tenantId === null || (int) $supplier->tenant_id !== $tenantId) {
-            throw ValidationException::withMessages([
-                'supplier' => 'لا يمكن ربط حساب مورد خارج الشركة الحالية.',
-            ]);
-        }
+        $tenantId = $this->assertTenantContext($supplier);
 
         return DB::transaction(function () use ($supplier, $tenantId): object {
             $lockedSupplier = Supplier::query()->whereKey($supplier->id)->lockForUpdate()->first();
@@ -63,11 +102,11 @@ class SupplierAccountingService
                     ->where('id', $lockedSupplier->account_id)
                     ->lockForUpdate()
                     ->first();
-                $parent = $account && $account->parent_account_id
-                    ? TenantDatabase::table('accounts')->where('id', $account->parent_account_id)->first()
-                    : null;
-                if (! $account || $account->type !== 'خصوم' || ! (bool) $account->is_supplier_account
-                    || ! $parent || ! (bool) $parent->is_supplier_payables_parent || $parent->type !== 'خصوم') {
+                $parent = $this->exactPayablesParent($tenantId, true);
+                if (! $account || (int) $account->tenant_id !== $tenantId
+                    || (int) $account->parent_account_id !== (int) $parent->id
+                    || $account->type !== 'خصوم' || ! (bool) $account->is_supplier_account
+                    || ! (bool) $account->is_active) {
                     throw ValidationException::withMessages([
                         'supplier' => 'حساب المورد المرتبط غير صالح؛ راجع دليل الحسابات قبل المتابعة.',
                     ]);
@@ -80,7 +119,7 @@ class SupplierAccountingService
             if (! $tenant) {
                 abort(403);
             }
-            $parent = $this->ensurePayablesParent($tenantId);
+            $parent = $this->exactPayablesParent($tenantId, true);
             $accountNumber = $this->nextSupplierAccountNumber((string) $parent->acc_no);
             $accountId = TenantDatabase::table('accounts')->insertGetId([
                 'tenant_id' => $tenantId,
@@ -104,10 +143,15 @@ class SupplierAccountingService
     public function syncAccountName(Supplier $supplier): void
     {
         DB::transaction(function () use ($supplier): void {
+            $tenantId = $this->assertTenantContext($supplier);
             $account = $supplier->account_id
                 ? TenantDatabase::table('accounts')->where('id', $supplier->account_id)->lockForUpdate()->first()
                 : null;
-            if (! $account || ! (bool) $account->is_supplier_account || $account->type !== 'خصوم') {
+            $parent = $this->exactPayablesParent($tenantId, true);
+            if (! $account || (int) $account->tenant_id !== $tenantId
+                || (int) $account->parent_account_id !== (int) $parent->id
+                || ! (bool) $account->is_active
+                || ! (bool) $account->is_supplier_account || $account->type !== 'خصوم') {
                 throw ValidationException::withMessages([
                     'supplier' => 'حساب المورد غير صالح، لذلك لم يتم حفظ تغيير اسم المورد.',
                 ]);
@@ -176,7 +220,7 @@ class SupplierAccountingService
                     }
                 }
 
-                if ($type === 'payment' || ($type === 'adjustment' && $data['direction'] === 'decrease')) {
+                if ($type === 'adjustment' && $data['direction'] === 'decrease') {
                     $payable = $this->postedPayableCents((int) $supplierAccount->id);
                     if ($payable < $amountCents) {
                         throw ValidationException::withMessages([
@@ -224,15 +268,15 @@ class SupplierAccountingService
                 ]);
 
                 $journalLines = array_map(fn (array $line): array => $line + [
-                        'tenant_id' => $tenantId,
-                        'entry_id' => $entryId,
-                    ], $this->journalLines(
-                        $type,
-                        (int) $supplierAccount->id,
-                        (int) $counterpart->id,
-                        $amount,
-                        $data['direction'] ?? null,
-                    ));
+                    'tenant_id' => $tenantId,
+                    'entry_id' => $entryId,
+                ], $this->journalLines(
+                    $type,
+                    (int) $supplierAccount->id,
+                    (int) $counterpart->id,
+                    $amount,
+                    $data['direction'] ?? null,
+                ));
                 TenantDatabase::table('journal_lines')->insert($journalLines);
 
                 $transactionId = TenantDatabase::table('supplier_transactions')->insertGetId([
@@ -284,6 +328,258 @@ class SupplierAccountingService
                 'reference_number' => 'تعذر ترحيل الحركة بسبب تكرار رقم المرجع.',
             ]);
         }
+    }
+
+    /**
+     * Writes an operation-derived supplier liability inside the caller's transaction.
+     *
+     * @param  array{
+     *     expense_account_id:mixed, transaction_date:mixed, region:mixed, amount:mixed,
+     *     operation_id:mixed, operation_journal_entry_id:mixed, operation_reference:mixed,
+     *     source_assignment_id:mixed, resource_type:mixed, resource_id:mixed,
+     *     resource_name_snapshot:mixed, resource_code_snapshot:mixed,
+     *     resource_ownership_snapshot:mixed, cost_mode:mixed, participant_count:mixed,
+     *     unit_cost:mixed
+     * }  $snapshot
+     */
+    public function postOperationLiability(Supplier $supplier, array $snapshot): object
+    {
+        $this->assertSchemaReady();
+        $tenantId = $this->assertTenantContext($supplier);
+        if (DB::connection()->transactionLevel() < 1) {
+            throw ValidationException::withMessages([
+                'supplier' => 'يجب ترحيل تكلفة المورد ضمن معاملة ترحيل العملية.',
+            ]);
+        }
+
+        $metadataColumns = [
+            'source_operation_id',
+            'source_assignment_id',
+            'operation_journal_entry_id',
+            'operation_reference',
+            'resource_type',
+            'resource_id',
+            'resource_name_snapshot',
+            'resource_code_snapshot',
+            'resource_ownership_snapshot',
+            'supplier_name_snapshot',
+            'cost_mode',
+            'participant_count',
+            'unit_cost',
+            'total_cost',
+            'expense_account_id',
+        ];
+        foreach ($metadataColumns as $column) {
+            if (! Schema::hasColumn('supplier_transactions', $column)) {
+                abort(503, 'ترحيل بيانات تكلفة الموردين غير مطبق.');
+            }
+        }
+
+        foreach ([
+            'expense_account_id',
+            'transaction_date',
+            'region',
+            'amount',
+            'operation_id',
+            'operation_journal_entry_id',
+            'operation_reference',
+            'source_assignment_id',
+            'resource_type',
+            'resource_id',
+            'resource_name_snapshot',
+            'resource_code_snapshot',
+            'resource_ownership_snapshot',
+            'cost_mode',
+            'participant_count',
+            'unit_cost',
+        ] as $key) {
+            if (! array_key_exists($key, $snapshot)) {
+                throw ValidationException::withMessages([
+                    'supplier' => 'بيانات تكلفة العملية غير مكتملة.',
+                ]);
+            }
+        }
+
+        $amountCents = $this->amountToCents($snapshot['amount']);
+        $unitCostCents = $this->amountToCents($snapshot['unit_cost']);
+        $participantCount = filter_var($snapshot['participant_count'], FILTER_VALIDATE_INT);
+        $operationId = filter_var($snapshot['operation_id'], FILTER_VALIDATE_INT);
+        $operationEntryId = filter_var($snapshot['operation_journal_entry_id'], FILTER_VALIDATE_INT);
+        $assignmentId = filter_var($snapshot['source_assignment_id'], FILTER_VALIDATE_INT);
+        $resourceId = filter_var($snapshot['resource_id'], FILTER_VALIDATE_INT);
+        $expenseId = filter_var($snapshot['expense_account_id'], FILTER_VALIDATE_INT);
+        $transactionDate = (string) $snapshot['transaction_date'];
+        $region = trim((string) $snapshot['region']);
+        $operationReference = trim((string) $snapshot['operation_reference']);
+        $costMode = (string) $snapshot['cost_mode'];
+        $resourceType = trim((string) $snapshot['resource_type']);
+        $resourceName = trim((string) $snapshot['resource_name_snapshot']);
+        $resourceCode = $snapshot['resource_code_snapshot'] === null
+            ? null
+            : trim((string) $snapshot['resource_code_snapshot']);
+        $resourceOwnership = trim((string) $snapshot['resource_ownership_snapshot']);
+        $resourceLabel = $resourceType === 'boat' ? 'مركب' : 'عربية';
+
+        if ($amountCents <= 0 || $unitCostCents <= 0
+            || $participantCount === false || $participantCount < 0
+            || $operationId === false || $operationId < 1
+            || $operationEntryId === false || $operationEntryId < 1
+            || $assignmentId === false || $assignmentId < 1
+            || $resourceId === false || $resourceId < 1
+            || $expenseId === false || $expenseId < 1
+            || ! in_array($costMode, ['fixed', 'per_participant'], true)
+            || ($costMode === 'per_participant' && $participantCount < 1)
+            || ($costMode === 'fixed' && $amountCents !== $unitCostCents)
+            || ($costMode === 'per_participant' && $amountCents !== $unitCostCents * $participantCount)
+            || ! preg_match('/^\d{4}-\d{2}-\d{2}$/D', $transactionDate)
+            || ! checkdate((int) substr($transactionDate, 5, 2), (int) substr($transactionDate, 8, 2), (int) substr($transactionDate, 0, 4))
+            || $region === '' || $operationReference === '' || $resourceType === ''
+            || ! in_array($resourceType, ['boat', 'vehicle'], true)
+            || $resourceName === '' || $resourceOwnership !== 'external') {
+            throw ValidationException::withMessages([
+                'amount' => 'بيانات تكلفة العملية أو مبلغها غير صالحة.',
+            ]);
+        }
+
+        $lockedSupplier = Supplier::query()
+            ->whereKey($supplier->id)
+            ->where('tenant_id', $tenantId)
+            ->lockForUpdate()
+            ->first();
+        if (! $lockedSupplier || (int) $lockedSupplier->tenant_id !== $tenantId) {
+            throw ValidationException::withMessages(['supplier' => 'المورد غير تابع للشركة الحالية.']);
+        }
+
+        $parent = $this->exactPayablesParent($tenantId, true);
+        $supplierAccount = $lockedSupplier->account_id
+            ? TenantDatabase::table('accounts')
+                ->where('id', $lockedSupplier->account_id)
+                ->lockForUpdate()
+                ->first()
+            : null;
+        if (! $supplierAccount || (int) $supplierAccount->tenant_id !== $tenantId
+            || (int) $supplierAccount->parent_account_id !== (int) $parent->id
+            || $supplierAccount->type !== 'خصوم'
+            || ! (bool) $supplierAccount->is_active
+            || ! (bool) $supplierAccount->is_supplier_account) {
+            throw ValidationException::withMessages([
+                'supplier' => 'حساب المورد غير مرتبط بدليل الحسابات الصحيح أو غير نشط.',
+            ]);
+        }
+
+        $this->assertEligibleOperationExpenseAccount($expenseId);
+
+        $operationEntry = TenantDatabase::table('journal_entries')
+            ->where('id', $operationEntryId)
+            ->lockForUpdate()
+            ->first();
+        if (! $operationEntry || (int) $operationEntry->tenant_id !== $tenantId
+            || $operationEntry->status !== 'posted') {
+            throw ValidationException::withMessages([
+                'operation_journal_entry_id' => 'قيد العملية غير مرحّل أو لا يتبع الشركة الحالية.',
+            ]);
+        }
+
+        if (TenantDatabase::table('supplier_transactions')
+            ->where('source_assignment_id', $assignmentId)
+            ->lockForUpdate()
+            ->exists()) {
+            throw ValidationException::withMessages([
+                'source_assignment_id' => 'تم ترحيل تكلفة هذا التكليف للمورد مسبقًا.',
+            ]);
+        }
+
+        $currency = $this->egpCurrency();
+        $now = now();
+        $amount = $this->money($amountCents);
+        $unitCost = $this->money($unitCostCents);
+        $requestKey = (string) Str::uuid();
+        $requestHash = hash('sha256', json_encode([
+            'supplier_id' => (int) $lockedSupplier->id,
+            'expense_account_id' => $expenseId,
+            'operation_id' => $operationId,
+            'operation_journal_entry_id' => $operationEntryId,
+            'source_assignment_id' => $assignmentId,
+            'amount_cents' => $amountCents,
+            'unit_cost_cents' => $unitCostCents,
+            'cost_mode' => $costMode,
+            'participant_count' => $participantCount,
+        ], JSON_THROW_ON_ERROR));
+        $movementNo = 'SUP-'.str_replace('-', '', $requestKey);
+        $entryId = TenantDatabase::table('journal_entries')->insertGetId([
+            'tenant_id' => $tenantId,
+            'movement_no' => $movementNo,
+            'entry_date' => $transactionDate,
+            'description' => 'تكلفة عملية للمورد ('.$resourceLabel.'): '.$lockedSupplier->name.' — '.$operationReference,
+            'region' => $region,
+            'status' => 'posted',
+            'entry_type' => 'عادي',
+            'created_by' => auth()->id(),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        TenantDatabase::table('journal_lines')->insert([
+            [
+                'tenant_id' => $tenantId,
+                'entry_id' => $entryId,
+                'account_id' => $expenseId,
+                'debit' => $amount,
+                'credit' => 0,
+            ],
+            [
+                'tenant_id' => $tenantId,
+                'entry_id' => $entryId,
+                'account_id' => $supplierAccount->id,
+                'debit' => 0,
+                'credit' => $amount,
+            ],
+        ]);
+
+        $transactionId = TenantDatabase::table('supplier_transactions')->insertGetId([
+            'tenant_id' => $tenantId,
+            'supplier_id' => $lockedSupplier->id,
+            'journal_entry_id' => $entryId,
+            'currency_id' => $currency->id,
+            'counterpart_account_id' => $expenseId,
+            'created_by' => auth()->id(),
+            'transaction_type' => 'liability',
+            'request_key' => $requestKey,
+            'request_hash' => $requestHash,
+            'reference_number' => null,
+            'notes' => null,
+            'source_operation_id' => $operationId,
+            'source_assignment_id' => $assignmentId,
+            'operation_journal_entry_id' => $operationEntryId,
+            'operation_reference' => $operationReference,
+            'resource_type' => $resourceType,
+            'resource_id' => $resourceId,
+            'resource_name_snapshot' => $resourceName,
+            'resource_code_snapshot' => $resourceCode,
+            'resource_ownership_snapshot' => $resourceOwnership,
+            'supplier_name_snapshot' => $lockedSupplier->name,
+            'cost_mode' => $costMode,
+            'participant_count' => $participantCount,
+            'unit_cost' => $unitCost,
+            'total_cost' => $amount,
+            'expense_account_id' => $expenseId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        TenantDatabase::table('audit_log')->insert([
+            'tenant_id' => $tenantId,
+            'user' => auth()->user()?->name,
+            'action' => 'ترحيل تكلفة تشغيل للمورد',
+            'details' => $lockedSupplier->name.' — '.$operationReference.' — '.$amount.' EGP',
+            'at' => $now,
+        ]);
+
+        return (object) [
+            'id' => $transactionId,
+            'supplier_transaction_id' => $transactionId,
+            'journal_entry_id' => $entryId,
+            'replayed' => false,
+        ];
     }
 
     public function reverse(Supplier $supplier, int $transactionId, array $data): object
@@ -436,56 +732,49 @@ class SupplierAccountingService
             ->exists();
     }
 
-    private function ensurePayablesParent(int $tenantId): object
+    private function assertTenantContext(Supplier $supplier): int
     {
-        $marked = TenantDatabase::table('accounts')->where('is_supplier_payables_parent', true)->lockForUpdate()->get();
-        if ($marked->count() > 1 || $marked->contains(fn ($account): bool => $account->type !== 'خصوم')) {
-            throw ValidationException::withMessages(['supplier' => 'يوجد أكثر من حساب أو نوع غير صالح لحساب ذمم الموردين.']);
-        }
-        if ($marked->isNotEmpty()) {
-            return $marked->first();
-        }
-
-        $named = TenantDatabase::table('accounts')->whereIn('name', self::PARENT_NAMES)->lockForUpdate()->get();
-        if ($named->count() > 1 || $named->contains(fn ($account): bool => $account->type !== 'خصوم')) {
-            throw ValidationException::withMessages(['supplier' => 'يوجد حساب باسم ذمم الموردين بنوع متعارض؛ راجع دليل الحسابات يدويًا.']);
-        }
-        if ($named->isNotEmpty()) {
-            $parent = $named->first();
-            if ($parent->parent_account_id !== null || ! ctype_digit((string) $parent->acc_no)) {
-                throw ValidationException::withMessages(['supplier' => 'حساب ذمم الموردين الحالي غير صالح كحساب أب.']);
-            }
-            TenantDatabase::table('accounts')->where('id', $parent->id)->update([
-                'is_supplier_payables_parent' => true,
-                'updated_at' => now(),
+        $tenantId = TenantContext::id();
+        if (! TenantContext::isInitialized() || $tenantId === null || $tenantId < 1
+            || (int) $supplier->tenant_id !== $tenantId
+            || ! DB::table('tenants')->where('id', $tenantId)->where('status', true)->exists()) {
+            throw ValidationException::withMessages([
+                'supplier' => 'سياق الشركة غير صالح أو لا يطابق المورد.',
             ]);
-
-            return $parent;
         }
 
-        for ($number = 2100; $number <= 2199; $number++) {
-            if (TenantDatabase::table('accounts')->where('acc_no', (string) $number)->exists()) {
-                continue;
-            }
-            $parentId = TenantDatabase::table('accounts')->insertGetId([
-                'tenant_id' => $tenantId,
-                'acc_no' => (string) $number,
-                'name' => 'ذمم الموردين',
-                'type' => 'خصوم',
-                'opening_balance' => 0,
-                'budget' => 0,
-                'parent_account_id' => null,
-                'is_supplier_payables_parent' => true,
-                'is_supplier_payables_parent_generated' => true,
-                'is_supplier_account' => false,
-                'created_at' => now(),
-                'updated_at' => now(),
+        return $tenantId;
+    }
+
+    private function exactPayablesParent(int $tenantId, bool $lock): object
+    {
+        $query = TenantDatabase::table('accounts')->where('acc_no', self::PAYABLES_PARENT_NUMBER);
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        $parents = $query->get();
+        $parent = $parents->count() === 1 ? $parents->first() : null;
+
+        $markedQuery = TenantDatabase::table('accounts')->where('is_supplier_payables_parent', true);
+        if ($lock) {
+            $markedQuery->lockForUpdate();
+        }
+        $conflictingMarker = $markedQuery->get()->contains(
+            fn ($account): bool => ! $parent || (int) $account->id !== (int) $parent->id,
+        );
+
+        if (! $parent || (int) $parent->tenant_id !== $tenantId
+            || $parent->name !== self::PAYABLES_PARENT_NAME
+            || $parent->type !== 'خصوم'
+            || ! (bool) $parent->is_active
+            || $parent->parent_account_id !== null
+            || $conflictingMarker) {
+            throw ValidationException::withMessages([
+                'supplier' => 'يجب ضبط الحساب الموجود 2101 «الموردون (الدائنون)» كحساب خصوم جذري ونشط قبل المتابعة؛ لم يتم تعديل دليل الحسابات.',
             ]);
-
-            return TenantDatabase::table('accounts')->where('id', $parentId)->first();
         }
 
-        throw ValidationException::withMessages(['supplier' => 'تعذر إيجاد رقم حساب متاح ضمن مجموعة الخصوم المتداولة 21.']);
+        return $parent;
     }
 
     private function nextSupplierAccountNumber(string $parentNumber): string
@@ -514,11 +803,10 @@ class SupplierAccountingService
                 ? ['أصول', 'مصروفات', 'إيرادات']
                 : ['أصول', 'مصروفات'],
         };
-        $cashboxEligible = $type !== 'payment'
-            || ($account && (bool) $account->is_cashbox && (bool) $account->is_active);
         if (! $account || (int) $account->tenant_id !== $tenantId
             || ! in_array($account->type, $allowedTypes, true)
-            || ! $cashboxEligible
+            || ! (bool) $account->is_active
+            || ($type === 'payment' && ! (bool) $account->is_cashbox)
             || (bool) $account->is_supplier_account
             || (bool) $account->is_supplier_payables_parent
             || (string) $account->acc_no === '1201'
@@ -540,8 +828,7 @@ class SupplierAccountingService
         int $counterpartId,
         string $amount,
         ?string $direction = null,
-    ): array
-    {
+    ): array {
         if ($type === 'payment' || ($type === 'adjustment' && $direction === 'decrease')) {
             return [
                 ['account_id' => $supplierAccountId, 'debit' => $amount, 'credit' => 0],
@@ -580,13 +867,14 @@ class SupplierAccountingService
     private function replayOrReject(object $existing, Supplier $supplier, string $type, array $data, int $tenantId): object
     {
         $account = $this->ensureAccountForSupplier($supplier);
-        $counterpart = TenantDatabase::table('accounts')->where('id', $data['counterpart_account_id'])->first();
+        $counterpart = $this->counterpartAccount($type, $data, $tenantId);
         $egpCurrencyId = (int) DB::table('currencies')->where('code', 'EGP')->where('is_active', true)->value('id');
+        $amountCents = $this->amountToCents($data['amount']);
         $expectedHash = hash('sha256', json_encode([
             'supplier_id' => (int) $supplier->id,
             'type' => $type,
             'date' => $data['transaction_date'],
-            'amount_cents' => $this->amountToCents($data['amount']),
+            'amount_cents' => $amountCents,
             'counterpart_account_id' => (int) $data['counterpart_account_id'],
             'currency_code' => 'EGP',
             'reference_number' => $data['reference_number'] ?? null,
@@ -600,6 +888,8 @@ class SupplierAccountingService
         if ($existing->request_hash !== $expectedHash
             || (int) $existing->supplier_id !== (int) $supplier->id
             || $existing->transaction_type !== $type
+            || $amountCents <= 0
+            || ($data['currency_code'] ?? null) !== 'EGP'
             || ! $entryPosted
             || (int) $existing->currency_id !== $egpCurrencyId
             || ! $counterpart
@@ -631,8 +921,7 @@ class SupplierAccountingService
         int $counterpartId,
         string $amount,
         ?string $direction,
-    ): bool
-    {
+    ): bool {
         if ($lines->count() !== 2) {
             return false;
         }

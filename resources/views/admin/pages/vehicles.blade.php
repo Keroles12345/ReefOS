@@ -41,7 +41,8 @@
                 data-status="{{ $vehicle->status }}" data-color="{{ $vehicle->color }}" data-region="{{ $vehicle->region_id }}"
                 data-capacity="{{ $vehicle->capacity }}"
                 data-codes="{{ $vehicle->codes }}" data-codee="{{ $vehicle->codee }}"
-                data-supplier="{{ $vehicle->supplier_id }}" data-supplier-price="{{ $vehicle->supplier_price }}">تعديل</button>
+                data-supplier="{{ $vehicle->supplier_id }}" data-supplier-price="{{ $vehicle->supplier_price }}"
+                data-cost-basis="{{ $vehicle->supplier_cost_basis ?? 'fixed' }}">تعديل</button>
               @endsystemPermission
               @systemPermission('vehicles', 'delete')
               <form method="POST" action="{{ route('accounting.vehicles.destroy', $vehicle) }}" onsubmit="return confirm('سيتم أرشفة السيارة وإخفاؤها من الموارد النشطة مع الاحتفاظ بسجلاتها المحاسبية والتشغيلية. هل تريد المتابعة؟')">
@@ -88,7 +89,13 @@
               @foreach($suppliers as $supplier)<option value="{{ $supplier->id }}" @selected(old('_form_type') === 'create' && old('supplier_id') == $supplier->id)>{{ $supplier->name }}</option>@endforeach
             </select>
           </div>
-          <div class="field vehicle-create-supplier-field"><label for="vehicle-supplier-price">تكلفة المورد *</label><input id="vehicle-supplier-price" type="number" name="supplier_price" value="{{ old('_form_type') === 'create' ? old('supplier_price') : '' }}" min="0" step="0.01"></div>
+          <div class="field vehicle-create-supplier-field"><label for="vehicle-supplier-price">تكلفة المورد *</label><input id="vehicle-supplier-price" type="number" name="supplier_price" value="{{ old('_form_type') === 'create' ? old('supplier_price') : '' }}" min="0.01" step="0.01"></div>
+          <div class="field vehicle-create-supplier-field"><label for="vehicle-supplier-cost-basis">طريقة احتساب تكلفة المورد *</label>
+            <select id="vehicle-supplier-cost-basis" name="supplier_cost_basis">
+              <option value="fixed" @selected(old('_form_type') === 'create' && old('supplier_cost_basis', 'fixed') === 'fixed')>تكلفة ثابتة للمركبة</option>
+              <option value="per_participant" @selected(old('_form_type') === 'create' && old('supplier_cost_basis') === 'per_participant')>لكل مشارك</option>
+            </select>
+          </div>
           <div class="field"><label for="vehicle-status">الحالة *</label>
             <select id="vehicle-status" name="status" required>
               <option value="active" @selected(old('_form_type') !== 'create' || old('status', 'active') === 'active')>نشطة</option>
@@ -132,7 +139,13 @@
               @foreach($suppliers as $supplier)<option value="{{ $supplier->id }}">{{ $supplier->name }}</option>@endforeach
             </select>
           </div>
-          <div class="field vehicle-edit-supplier-field"><label for="edit-vehicle-supplier-price">تكلفة المورد *</label><input id="edit-vehicle-supplier-price" type="number" name="supplier_price" min="0" step="0.01"></div>
+          <div class="field vehicle-edit-supplier-field"><label for="edit-vehicle-supplier-price">تكلفة المورد *</label><input id="edit-vehicle-supplier-price" type="number" name="supplier_price" min="0.01" step="0.01"></div>
+          <div class="field vehicle-edit-supplier-field"><label for="edit-vehicle-supplier-cost-basis">طريقة احتساب تكلفة المورد *</label>
+            <select id="edit-vehicle-supplier-cost-basis" name="supplier_cost_basis">
+              <option value="fixed">تكلفة ثابتة للمركبة</option>
+              <option value="per_participant">لكل مشارك</option>
+            </select>
+          </div>
           <div class="field"><label for="edit-vehicle-status">الحالة *</label><select id="edit-vehicle-status" name="status" required><option value="active">نشطة</option><option value="inactive">غير نشطة / مؤرشفة</option></select></div>
           <div class="field"><label for="edit-vehicle-color">اللون</label><input id="edit-vehicle-color" name="color" maxlength="50"></div>
           <div class="field"><label for="edit-vehicle-codes">الكود الإضافي</label><input id="edit-vehicle-codes" name="codes" maxlength="50"></div>
@@ -161,6 +174,7 @@ function updateVehicleSupplierFields(prefix) {
   document.querySelectorAll('.vehicle-' + prefix + 'supplier-field').forEach(field => field.hidden = !external);
   document.getElementById(idPrefix + 'supplier').required = external;
   document.getElementById(idPrefix + 'supplier-price').required = external;
+  document.getElementById(idPrefix + 'supplier-cost-basis').required = external;
 }
 
 document.getElementById('vehicle-ownership').addEventListener('change', () => updateVehicleSupplierFields('create-'));
@@ -182,6 +196,7 @@ document.querySelectorAll('[data-edit-vehicle]').forEach(button => button.addEve
   document.getElementById('edit-vehicle-codee').value = data.codee || '';
   document.getElementById('edit-vehicle-supplier').value = data.supplier || '';
   document.getElementById('edit-vehicle-supplier-price').value = data.supplierPrice || '';
+  document.getElementById('edit-vehicle-supplier-cost-basis').value = data.costBasis || 'fixed';
   updateVehicleSupplierFields('edit-');
   openVehicleModal('edit-vehicle-modal');
 }));
@@ -194,7 +209,7 @@ openVehicleModal('create-vehicle-modal');
   const editButton = document.querySelector('[data-edit-vehicle][data-id="{{ old('_resource_id') }}"]');
   if (editButton) {
     editButton.click();
-    @foreach(['name', 'code', 'vehicle_type_id', 'region_id', 'capacity', 'ownership_type', 'supplier_id', 'supplier_price', 'status', 'color', 'codes', 'codee'] as $field)
+    @foreach(['name', 'code', 'vehicle_type_id', 'region_id', 'capacity', 'ownership_type', 'supplier_id', 'supplier_price', 'supplier_cost_basis', 'status', 'color', 'codes', 'codee'] as $field)
     if (document.querySelector('#edit-vehicle-form [name="{{ $field }}"]')) document.querySelector('#edit-vehicle-form [name="{{ $field }}"]').value = @json(old($field));
     @endforeach
     updateVehicleSupplierFields('edit-');

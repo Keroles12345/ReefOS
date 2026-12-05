@@ -89,6 +89,12 @@ class BoatRevenueController extends Controller
         }
 
         $periodTotal = round((float) $boats->sum('revenue_total'), 2);
+        $internalRevenueTotal = round((float) $boats
+            ->where('ownership_type', 'internal')
+            ->sum('revenue_total'), 2);
+        $externalRevenueTotal = round((float) $boats
+            ->where('ownership_type', 'external')
+            ->sum('revenue_total'), 2);
 
         return view('admin.pages.boat_revenues', [
             'user' => auth()->user(),
@@ -104,6 +110,8 @@ class BoatRevenueController extends Controller
             'entries' => $entries,
             'revenueTotal' => $revenueTotal,
             'periodTotal' => $periodTotal,
+            'internalRevenueTotal' => $internalRevenueTotal,
+            'externalRevenueTotal' => $externalRevenueTotal,
             'filters' => $filters,
         ]);
     }

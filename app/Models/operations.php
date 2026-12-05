@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class operations extends Model
 {
@@ -23,6 +24,7 @@ class operations extends Model
         'trip_date',
         'trip_time',
         'time_pickup',
+        'without_transfer',
         'number_room',
         'adults',
         'children',
@@ -51,6 +53,7 @@ class operations extends Model
         'trip_date' => 'date',
         'trip_time' => 'string',
         'time_pickup' => 'string',
+        'without_transfer' => 'boolean',
 
         'adults' => 'integer',
         'children' => 'integer',
@@ -89,6 +92,11 @@ class operations extends Model
     public function customer()
     {
         return $this->belongsTo(customers::class, 'customer_id');
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'by_created');
     }
 
     public function currency()

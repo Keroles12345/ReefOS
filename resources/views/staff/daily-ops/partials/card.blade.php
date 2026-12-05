@@ -20,6 +20,7 @@
     draggable="{{ $isCancelled ? 'false' : 'true' }}"
     data-operation-id="{{ $operation->id }}"
     data-region-id="{{ $operation->trip?->region_id }}"
+    data-without-transfer="{{ ($operation->without_transfer ?? false) ? '1' : '0' }}"
     data-active="{{ $isCancelled ? '0' : '1' }}"
     data-adults="{{ (int) $operation->adults }}"
     data-children="{{ (int) $operation->children }}"

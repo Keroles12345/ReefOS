@@ -8,6 +8,7 @@ use App\Models\Supplier;
 use App\Services\SupplierAccountingService;
 use App\Support\TenantDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
 
@@ -50,22 +51,42 @@ class SupplierAccountingController extends Controller
         $ledger = app(AccountingController::class)->ledger($ledgerRequest)->getData(true);
         abort_if(isset($ledger['error']), 404);
 
-        $transactions = TenantDatabase::table('supplier_transactions as st')
+        $transactionQuery = TenantDatabase::table('supplier_transactions as st')
             ->join('journal_entries as je', function ($join): void {
                 $join->on('je.id', '=', 'st.journal_entry_id')
                     ->on('je.tenant_id', '=', 'st.tenant_id');
             })
+            ->leftJoin('currencies as currency', 'currency.id', '=', 'st.currency_id')
             ->where('st.supplier_id', $supplier->id)
             ->when(! empty($data['from']), fn ($query) => $query->where('je.entry_date', '>=', $data['from']))
-            ->when(! empty($data['to']), fn ($query) => $query->where('je.entry_date', '<=', $data['to']))
-            ->get([
-                'st.id',
-                'st.transaction_type',
-                'st.reversal_of_id',
-                'st.reference_number',
-                'st.notes',
-                'je.movement_no',
-            ])
+            ->when(! empty($data['to']), fn ($query) => $query->where('je.entry_date', '<=', $data['to']));
+        $transactionColumns = [
+            'st.*',
+            'je.movement_no',
+            'currency.code as currency_code',
+        ];
+        if (Schema::hasColumn('supplier_transactions', 'source_operation_id')
+            && Schema::hasTable('operations')
+            && Schema::hasTable('trips')
+            && Schema::hasColumns('operations', ['tenant_id', 'id_trip', 'booking_id', 'trip_date'])
+            && Schema::hasColumns('trips', ['tenant_id', 'name'])) {
+            $transactionQuery
+                ->leftJoin('operations as operation', function ($join): void {
+                    $join->on('operation.id', '=', 'st.source_operation_id')
+                        ->on('operation.tenant_id', '=', 'st.tenant_id');
+                })
+                ->leftJoin('trips as trip', function ($join): void {
+                    $join->on('trip.id', '=', 'operation.id_trip')
+                        ->on('trip.tenant_id', '=', 'operation.tenant_id');
+                });
+            $transactionColumns = [
+                ...$transactionColumns,
+                'operation.booking_id as booking_id',
+                'operation.trip_date as operation_trip_date',
+                'trip.name as operation_trip_name',
+            ];
+        }
+        $transactions = $transactionQuery->get($transactionColumns)
             ->keyBy('movement_no');
         $reversedIds = TenantDatabase::table('supplier_transactions')
             ->where('supplier_id', $supplier->id)
@@ -76,15 +97,28 @@ class SupplierAccountingController extends Controller
 
         $rows = collect($ledger['rows'])->map(function (array $row) use ($transactions, $reversedIds): array {
             $transaction = $transactions->get($row['movement_no']);
+            $resourceLabel = match ($transaction->resource_type ?? null) {
+                'boat' => 'مركب',
+                'vehicle' => 'عربية',
+                default => null,
+            };
+            $description = (string) ($row['description'] ?? '');
+            if ($transaction && ! empty($transaction->source_assignment_id) && $resourceLabel !== null
+                && ! str_contains($description, '('.$resourceLabel.')')) {
+                $description = $description === ''
+                    ? 'تكلفة عملية للمورد ('.$resourceLabel.')'
+                    : $description.' ('.$resourceLabel.')';
+            }
 
-            return $row + [
+            return array_replace($row, [
+                'description' => $description,
                 'payable_balance' => round(-1 * (float) $row['balance'], 2),
                 'transaction' => $transaction,
                 'can_reverse' => $transaction
                     && $transaction->transaction_type !== 'reversal'
                     && ! in_array((int) $transaction->id, $reversedIds, true),
                 'reverse_request_key' => (string) Str::uuid(),
-            ];
+            ]);
         });
         $statement = [
             'opening' => round(-1 * (float) $ledger['opening'], 2),
@@ -182,9 +216,20 @@ class SupplierAccountingController extends Controller
             ],
             'direction' => [$type === 'adjustment' ? 'required' : 'nullable', 'in:increase,decrease'],
             'request_key' => ['required', 'uuid'],
+            'return_to' => [$type === 'payment' ? 'sometimes' : 'prohibited', 'in:booking_statement'],
         ]);
+        $returnToBookingStatement = $type === 'payment'
+            && ($data['return_to'] ?? null) === 'booking_statement';
+        unset($data['return_to']);
+
         $result = $this->accounting->postTransaction($supplier, $type, $data);
         $message = $result->replayed ? 'تم تأكيد الحركة المسجلة مسبقًا.' : 'تم ترحيل الحركة إلى حساب المورد.';
+
+        if ($returnToBookingStatement) {
+            return redirect()->route('accounting.suppliers.booking-statements', [
+                'supplier_id' => $supplier->id,
+            ])->with('status', $message);
+        }
 
         return redirect()->route('accounting.suppliers.statement', [$supplier, 'from' => $data['transaction_date']])
             ->with('status', $message);

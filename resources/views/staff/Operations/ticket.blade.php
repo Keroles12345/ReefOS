@@ -10,27 +10,38 @@
         }
 
         .ticket {
-            width: min(100%, 620px);
+            width: min(100%, 196mm);
             margin: 0 auto;
-            padding: 28px;
+            padding: 12px 18px;
             box-sizing: border-box;
             background: #ffffff;
             border: 1px solid #cbd5e1;
-            border-radius: 14px;
-            box-shadow: 0 12px 30px rgba(15, 23, 42, 0.10);
+            border-radius: 10px;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
         }
 
         .header {
-            text-align: center;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
             border-bottom: 3px solid #0891b2;
-            padding-bottom: 18px;
-            margin-bottom: 18px;
+            padding: 0 0 10px;
+            margin-bottom: 10px;
+        }
+
+        .company-logo {
+            width: 110px;
+            height: 42px;
+            object-fit: contain;
+            object-position: left center;
         }
 
         .header h1 {
-            margin: 0 0 8px;
+            margin: 0 0 4px;
             color: #075985;
-            font-size: 24px;
+            font-size: 18px;
+            text-align: right;
         }
 
         .ticket-code {
@@ -59,7 +70,7 @@
             display: flex;
             justify-content: space-between;
             gap: 16px;
-            padding: 11px 0;
+            padding: 6px 0;
             border-bottom: 1px solid #e2e8f0;
         }
 
@@ -69,15 +80,15 @@
         }
 
         .qr {
-            margin-top: 26px;
+            margin-top: 12px;
             text-align: center;
         }
 
         .qr img {
             display: block;
-            width: 200px;
-            height: 200px;
-            margin: 0 auto 10px;
+            width: 110px;
+            height: 110px;
+            margin: 0 auto 6px;
         }
 
         .qr p {
@@ -94,6 +105,7 @@
             $ticketSerial = $operation->booking_id ?? '—';
             $pickupLocation = trim((string) ($operation->custom_hotel_name
                 ?: ($operation->tripHotel?->hotel?->name ?? '')));
+            $hasTransfer = ! (bool) ($operation->without_transfer ?? false) && $pickupLocation !== '';
             $pickupTimeValue = $operation->time_pickup
                 ?: ($operation->tripHotel?->pickup_time ?: $operation->trip_time);
             $pickupTime = $pickupTimeValue
@@ -102,8 +114,11 @@
             $currencyLabel = $operation->currency?->code ?: ($operation->currency?->symbol ?? '');
         @endphp
         <header class="header">
-            <h1>HURGHADA SPEED TRIP</h1>
-            <div class="ticket-code">Booking: {{ $ticketSerial }}</div>
+            <img class="company-logo" src="{{ asset('images/reefos-logo.png') }}" alt="ReefOS">
+            <div>
+                <h1>HURGHADA SPEED TRIP</h1>
+                <div class="ticket-code">Booking: {{ $ticketSerial }}</div>
+            </div>
         </header>
 <div class="status {{ strtolower($ticket->status) === 'active' ? 'active' : 'inactive' }}">
     Ticket status: {{ ucfirst($ticket->status) }}
@@ -147,9 +162,9 @@
         </div>
         <div class="row">
             <span class="label">Transfer</span>
-            <span>{{ $pickupLocation !== '' ? 'Yes' : 'No' }}</span>
+            <span>{{ $hasTransfer ? 'Yes' : 'No' }}</span>
         </div>
-        @if($pickupLocation !== '')
+        @if($hasTransfer)
             <div class="row">
                 <span class="label">Pickup location</span>
                 <span>{{ $pickupLocation }}</span>

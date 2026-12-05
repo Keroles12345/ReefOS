@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use App\Support\TenantContext;
+use App\Support\SystemPermissions;
 
 class StaffController extends Controller
 {
@@ -82,14 +83,19 @@ public function showdashboard(){
         ->where('regions.is_active', true)
         ->orderBy('regions.name')
         ->get(['regions.id', 'regions.name']);
-    $operations = StaffRegionAccess::operationQuery($staff)
-        ->with(['tripHotel.hotel.region', 'trip.region'])
-        ->orderByDesc('created_at')
-        ->limit(10)
-        ->get();
-    $operationCount = StaffRegionAccess::operationQuery($staff)->count();
+    $canViewBookings = SystemPermissions::allows($staff, 'staff_bookings', 'view');
+    $operations = $canViewBookings
+        ? StaffRegionAccess::operationQuery($staff)
+            ->with(['tripHotel.hotel.region', 'trip.region'])
+            ->orderByDesc('created_at')
+            ->limit(10)
+            ->get()
+        : collect();
+    $operationCount = $canViewBookings
+        ? StaffRegionAccess::operationQuery($staff)->count()
+        : 0;
 
-    return view('staff.index', compact('regions', 'operations', 'operationCount'));
+    return view('staff.index', compact('regions', 'operations', 'operationCount', 'canViewBookings'));
 }
 public function showPrint(Request $request)
 {

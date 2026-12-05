@@ -77,6 +77,7 @@ class SystemPermissionManagementTest extends TestCase
         ]);
 
         $this->actingAs($superAdmin, 'superadmin')
+            ->withSession(['locale' => 'ar'])
             ->get(route('superadmin.dashboard'))
             ->assertOk()
             ->assertViewHas('tenants', function ($tenants) use ($tenant): bool {
@@ -150,10 +151,11 @@ class SystemPermissionManagementTest extends TestCase
             SystemPermissions::name('accounts', 'view'),
         ], $user->permissions()->pluck('name')->all());
 
-        $this->get(route('superadmin.permissions.index', [
+        $this->withSession(['locale' => 'ar'])
+            ->get(route('superadmin.permissions.index', [
             'tenant_id' => $tenant->id,
             'user_id' => $user->id,
-        ]))
+            ]))
             ->assertOk()
             ->assertSee('إدارة صلاحيات النظام')
             ->assertSee('admin@example.test')
@@ -171,6 +173,104 @@ class SystemPermissionManagementTest extends TestCase
             ->assertNotFound();
 
         $this->assertFalse($staff->fresh()->system_permissions_managed);
+    }
+
+    public function test_super_admin_can_grant_supplier_permissions_to_one_accountant_without_managing_other_permissions(): void
+    {
+        $tenant = Tenant::query()->create(['name' => 'شركة المحاسب', 'status' => true]);
+        $accountant = User::withoutGlobalScopes()->create([
+            'name' => 'محاسب الموردين',
+            'username' => 'supplier-accountant',
+            'email' => 'supplier-accountant@example.test',
+            'password' => 'password',
+            'role' => 'accountant',
+            'status' => true,
+            'tenant_id' => $tenant->id,
+            'system_permissions_managed' => false,
+        ]);
+        $accountant->givePermissionTo(Permission::findOrCreate(
+            SystemPermissions::name('accounts', 'view'),
+            'web',
+        ));
+        $this->assertFalse(SystemPermissions::allows($accountant, 'supplier_balances', 'view'));
+        $superAdmin = User::withoutGlobalScopes()->create([
+            'name' => 'Super Admin',
+            'email' => 'superadmin@example.test',
+            'password' => 'password',
+            'role' => 'admin',
+            'status' => true,
+            'is_super_admin' => true,
+        ]);
+
+        $this->actingAs($superAdmin, 'superadmin')
+            ->post(route('superadmin.permissions.update'), [
+                'tenant_id' => $tenant->id,
+                'user_id' => $accountant->id,
+                'permissions' => [
+                    SystemPermissions::name('supplier_balances', 'view'),
+                    SystemPermissions::name('supplier_statements', 'view'),
+                    SystemPermissions::name('supplier_reports', 'export'),
+                    SystemPermissions::name('supplier_purchases', 'view'),
+                    SystemPermissions::name('supplier_purchase_statements', 'view'),
+                    SystemPermissions::name('supplier_purchases', 'create'),
+                    SystemPermissions::name('supplier_payments', 'create'),
+                    SystemPermissions::name('inventory', 'view'),
+                    SystemPermissions::name('inventory', 'create'),
+                ],
+            ])
+            ->assertRedirect(route('superadmin.permissions.index', [
+                'tenant_id' => $tenant->id,
+                'user_id' => $accountant->id,
+            ]));
+
+        $accountant->refresh();
+        $this->assertFalse($accountant->system_permissions_managed);
+        $this->assertTrue(SystemPermissions::allows($accountant, 'supplier_balances', 'view'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'supplier_statements', 'view'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'supplier_reports', 'export'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'supplier_purchases', 'view'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'supplier_purchase_statements', 'view'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'supplier_purchases', 'create'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'supplier_payments', 'create'));
+        $this->assertFalse(SystemPermissions::allows($accountant, 'supplier_adjustments', 'create'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'inventory', 'view'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'inventory', 'create'));
+        $this->assertFalse(SystemPermissions::allows($accountant, 'inventory', 'update'));
+        $this->assertTrue(SystemPermissions::allows($accountant, 'accounts', 'view'));
+        $this->assertSame(
+            'supplier_purchases',
+            SystemPermissions::moduleForRoute('operation-resources/suppliers/purchases'),
+        );
+        $this->assertSame(
+            'supplier_purchase_statements',
+            SystemPermissions::moduleForRoute('operation-resources/suppliers/purchases/statement'),
+        );
+        $this->assertEqualsCanonicalizing([
+            SystemPermissions::name('accounts', 'view'),
+            SystemPermissions::name('supplier_balances', 'view'),
+            SystemPermissions::name('supplier_statements', 'view'),
+            SystemPermissions::name('supplier_reports', 'export'),
+            SystemPermissions::name('supplier_purchases', 'view'),
+            SystemPermissions::name('supplier_purchase_statements', 'view'),
+            SystemPermissions::name('supplier_purchases', 'create'),
+            SystemPermissions::name('supplier_payments', 'create'),
+            SystemPermissions::name('inventory', 'view'),
+            SystemPermissions::name('inventory', 'create'),
+        ], $accountant->permissions()->pluck('name')->all());
+
+        $this->actingAs($superAdmin, 'superadmin')
+            ->withSession(['locale' => 'ar'])
+            ->get(route('superadmin.permissions.index', [
+                'tenant_id' => $tenant->id,
+                'user_id' => $accountant->id,
+            ]))
+            ->assertOk()
+            ->assertSee('supplier-accountant@example.test')
+            ->assertSee('أرصدة الموردين')
+            ->assertSee('مشتريات الموردين')
+            ->assertSee('كشف حساب مشتريات الموردين')
+            ->assertSee('المخزون')
+            ->assertDontSee('دليل الحسابات');
     }
 
     public function test_user_cannot_save_permissions_for_another_companys_account(): void
@@ -348,6 +448,93 @@ class SystemPermissionManagementTest extends TestCase
 
         $this->assertFalse($staff->fresh()->system_permissions_managed);
         $this->assertDatabaseCount('model_has_permissions', 2);
+    }
+
+    public function test_super_admin_can_grant_regional_booking_permissions_for_admin_delegation(): void
+    {
+        $tenant = Tenant::query()->create(['name' => 'شركة الحجوزات', 'status' => true]);
+        $admin = User::withoutGlobalScopes()->create([
+            'name' => 'مدير الشركة',
+            'email' => 'booking-admin@example.test',
+            'password' => 'password',
+            'role' => 'admin',
+            'status' => true,
+            'tenant_id' => $tenant->id,
+        ]);
+        $staff = User::withoutGlobalScopes()->create([
+            'name' => 'موظف الحجوزات',
+            'email' => 'booking-staff@example.test',
+            'password' => 'password',
+            'role' => 'staff',
+            'status' => true,
+            'tenant_id' => $tenant->id,
+        ]);
+        $this->assertFalse(SystemPermissions::allows($staff, 'staff_bookings', 'view'));
+        $this->actingAs($staff, 'staff')
+            ->get(route('staff.bookings.index'))
+            ->assertForbidden();
+
+        $superAdmin = User::withoutGlobalScopes()->create([
+            'name' => 'Super Admin',
+            'email' => 'superadmin-bookings@example.test',
+            'password' => 'password',
+            'role' => 'admin',
+            'status' => true,
+            'is_super_admin' => true,
+        ]);
+
+        $permissionNames = [
+            SystemPermissions::name('users', 'view'),
+            SystemPermissions::name('users', 'update'),
+            SystemPermissions::name('staff_bookings', 'view'),
+            SystemPermissions::name('staff_bookings', 'update'),
+        ];
+
+        $this->actingAs($superAdmin, 'superadmin')
+            ->withSession(['locale' => 'ar'])
+            ->get(route('superadmin.permissions.index', [
+                'tenant_id' => $tenant->id,
+                'user_id' => $admin->id,
+            ]))
+            ->assertOk()
+            ->assertSee('حجوزات المناطق');
+
+        $this->actingAs($superAdmin, 'superadmin')
+            ->post(route('superadmin.permissions.update'), [
+                'tenant_id' => $tenant->id,
+                'user_id' => $admin->id,
+                'permissions' => $permissionNames,
+            ])
+            ->assertRedirect(route('superadmin.permissions.index', [
+                'tenant_id' => $tenant->id,
+                'user_id' => $admin->id,
+            ]));
+
+        $this->assertContains(
+            SystemPermissions::name('staff_bookings', 'view'),
+            SystemPermissions::staffDelegableNames($admin->fresh())
+        );
+        $this->assertContains(
+            SystemPermissions::name('staff_bookings', 'update'),
+            SystemPermissions::staffDelegableNames($admin->fresh())
+        );
+
+        $this->actingAs($admin, 'admin')
+            ->post(route('admin.user-permissions.update'), [
+                'user_id' => $staff->id,
+                'permissions' => [
+                    SystemPermissions::name('staff_bookings', 'view'),
+                    SystemPermissions::name('staff_bookings', 'update'),
+                ],
+            ])
+            ->assertRedirect(route('admin.user-permissions', ['user' => $staff->id]));
+
+        $staff = $staff->fresh();
+        $this->assertTrue(SystemPermissions::allows($staff, 'staff_bookings', 'view'));
+        $this->assertTrue(SystemPermissions::allows($staff, 'staff_bookings', 'update'));
+
+        $admin->revokePermissionTo(SystemPermissions::name('staff_bookings', 'view'));
+        $this->assertFalse(SystemPermissions::allows($staff->fresh(), 'staff_bookings', 'view'));
     }
 
 }

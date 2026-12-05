@@ -51,6 +51,9 @@
             <td>
               <div class="j-actions">
                 @if($supplierAccountingReady && $supplier->account)
+                  @systemPermission('supplier_purchases', 'view')
+                  <a class="btn btn-dark btn-sm" href="{{ route('accounting.suppliers.purchases', ['supplier_id' => $supplier->id]) }}">مشتريات المورد</a>
+                  @endsystemPermission
                   @systemPermission('supplier_statements', 'view')
                   <a class="btn btn-dark btn-sm" href="{{ route('accounting.suppliers.statement', $supplier) }}">كشف الحساب</a>
                   @endsystemPermission

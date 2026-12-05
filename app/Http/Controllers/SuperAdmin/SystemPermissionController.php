@@ -27,7 +27,7 @@ class SystemPermissionController extends Controller
         $users = $selectedTenant
             ? User::withoutGlobalScopes()
                 ->where('tenant_id', $selectedTenant->id)
-                ->where('role', 'admin')
+                ->whereIn('role', ['admin', 'accountant'])
                 ->where('is_super_admin', false)
                 ->orderBy('name')
                 ->get(['id', 'name', 'email', 'role'])
@@ -41,13 +41,19 @@ class SystemPermissionController extends Controller
         $assignedPermissions = $selectedUser
             ? $selectedUser->permissions()->where('guard_name', 'web')->pluck('name')->all()
             : [];
+        $modules = SystemPermissions::MODULES;
+        if ($selectedUser?->role === 'accountant') {
+            $modules = collect($modules)
+                ->only(SystemPermissions::ACCOUNTANT_MANAGED_MODULES)
+                ->all();
+        }
 
         return view('superadmin.permissions.index', [
             'tenants' => $tenants,
             'users' => $users,
             'selectedTenant' => $selectedTenant,
             'selectedUser' => $selectedUser,
-            'modules' => SystemPermissions::MODULES,
+            'modules' => $modules,
             'actions' => SystemPermissions::ACTIONS,
             'assignedPermissions' => $assignedPermissions,
         ]);
@@ -64,20 +70,28 @@ class SystemPermissionController extends Controller
 
         $user = User::withoutGlobalScopes()
             ->where('tenant_id', $data['tenant_id'])
-            ->where('role', 'admin')
+            ->whereIn('role', ['admin', 'accountant'])
             ->where('is_super_admin', false)
             ->findOrFail($data['user_id']);
 
-        $managedNames = SystemPermissions::names();
+        $managedNames = $user->role === 'accountant'
+            ? SystemPermissions::accountantPermissionNames()
+            : SystemPermissions::names();
         $preservedPermissions = $user->permissions()
             ->whereNotIn('name', $managedNames)
             ->get();
+        $allowedNames = $user->role === 'accountant'
+            ? SystemPermissions::accountantPermissionNames()
+            : SystemPermissions::names();
         $selectedPermissions = collect($data['permissions'] ?? [])
+            ->filter(fn (string $permission): bool => in_array($permission, $allowedNames, true))
             ->unique()
             ->map(fn (string $name) => Permission::findOrCreate($name, 'web'));
 
         $user->syncPermissions($preservedPermissions->merge($selectedPermissions));
-        $user->forceFill(['system_permissions_managed' => true])->save();
+        if ($user->role === 'admin') {
+            $user->forceFill(['system_permissions_managed' => true])->save();
+        }
 
         return redirect()
             ->route('superadmin.permissions.index', [

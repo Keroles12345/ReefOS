@@ -39,7 +39,7 @@
                 <div class="mt-2.5 space-y-1.5 text-xs text-slate-600">
                     <p class="flex gap-1.5"><span class="shrink-0 font-semibold text-slate-500">Guest:</span><span class="font-semibold text-slate-800">{{ $assignment->operation?->customer?->name ?? 'Customer not recorded' }}</span></p>
                     <p class="flex gap-1.5"><span class="shrink-0 font-semibold text-slate-500">Hotel:</span><span>{{ $assignment->operation?->custom_hotel_name ?: ($assignment->operation?->tripHotel?->hotel?->name ?? 'Hotel not recorded') }}</span></p>
-                    <p class="text-slate-500">{{ \Illuminate\Support\Carbon::parse($assignment->trip_date)->format('M j, Y') }} · Pickup {{ $assignment->time_pickup ?: ($assignment->trip_time ?: '—') }}</p>
+                    <p class="text-slate-500">{{ \Illuminate\Support\Carbon::parse($assignment->trip_date)->format('M j, Y') }} · @if($assignment->operation?->without_transfer){{ __('No transfer') }}@else{{ __('Pickup') }} {{ $assignment->time_pickup ?: ($assignment->trip_time ?: '—') }}@endif</p>
                     <p class="font-medium text-slate-700">{{ (int) ($assignment->operation?->adults ?? 0) }} adults · {{ (int) ($assignment->operation?->children ?? 0) }} children · {{ (int) ($assignment->operation?->infants ?? 0) }} infants</p>
                 </div>
             </div>

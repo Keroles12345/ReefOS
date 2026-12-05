@@ -328,9 +328,9 @@ class StaffOperations extends Controller
                 'customer_id' => ['nullable', 'integer', 'tenant_exists:customers,id'],
 
                 'hotel_id' => ['nullable', 'integer', 'tenant_exists:trips_hotels,id'],
-                'hotel_name' => ['nullable', 'string', 'max:255'],
+                'hotel_name' => ['required', 'string', 'max:255'],
                 'pick_time' => ['nullable', 'date_format:H:i'],
-                'without_hotel' => ['nullable', 'boolean'],
+                'without_transfer' => ['nullable', 'boolean'],
 
                 'currency_id' => [
                     'required',
@@ -339,7 +339,6 @@ class StaffOperations extends Controller
                 ],
 
                 'price' => ['required', 'numeric', 'min:0'],
-                'extra' => ['required', 'numeric', 'min:0'],
                 'discount' => ['required', 'numeric', 'min:0'],
                 'rate_tax' => ['required', 'numeric', 'min:0'],
 
@@ -377,24 +376,19 @@ class StaffOperations extends Controller
                     ? (int) $validated['hotel_id']
                     : null;
                 $customHotelName = trim((string) ($validated['hotel_name'] ?? ''));
-                $withoutHotel = (bool) ($validated['without_hotel'] ?? false);
+                $withoutTransfer = (bool) ($validated['without_transfer'] ?? false);
                 $staff = Auth::guard('staff')->user();
                 $hasCustomHotelName = Schema::hasColumn('operations', 'custom_hotel_name');
+                $hasWithoutTransfer = Schema::hasColumn('operations', 'without_transfer');
 
-                if ($withoutHotel) {
-                    $hotelId = null;
-                    $customHotelName = '';
-                    if (! StaffRegionAccess::canAccessTrip((int) $operation->id_trip, $staff)) {
-                        throw ValidationException::withMessages([
-                            'hotel_name' => 'الرحلة المحددة لا تتبع إحدى المناطق المصرح بها لحسابك.',
-                        ]);
-                    }
-                } elseif ($hotelId !== null) {
-                    if (! StaffRegionAccess::canAccessTripHotel(
-                        $hotelId,
-                        (int) $operation->id_trip,
-                        $staff
-                    )) {
+                if ($withoutTransfer && ! $hasWithoutTransfer) {
+                    throw ValidationException::withMessages([
+                        'without_transfer' => 'يرجى تطبيق تحديث قاعدة البيانات قبل استخدام خيار بدون ترانسفير.',
+                    ]);
+                }
+
+                if ($hotelId !== null) {
+                    if (! StaffRegionAccess::canAccessTripHotel($hotelId, (int) $operation->id_trip, $staff)) {
                         throw ValidationException::withMessages([
                             'hotel_id' => 'الفندق المحدد لا يتبع إحدى المناطق المصرح بها لحسابك.',
                         ]);
@@ -412,7 +406,7 @@ class StaffOperations extends Controller
                         ]);
                     }
 
-                    if (empty($validated['pick_time'])) {
+                    if (! $withoutTransfer && empty($validated['pick_time'])) {
                         throw ValidationException::withMessages([
                             'pick_time' => 'يرجى تحديد وقت الالتقاط للفندق المكتوب يدويًا.',
                         ]);
@@ -514,22 +508,31 @@ class StaffOperations extends Controller
                 |--------------------------------------------------------------------------
                 */
 
+                $guestCount = (int) $validated['adults']
+                    + (int) $validated['children']
+                    + (int) $validated['info'];
+                $extraAmount = 0;
+
                 foreach ($selectedExtras as $extra) {
 
-                    $extraPrice = currency()->convert(
+                    $extraPrice = round(currency()->convert(
                         (float) $extra->price
-                    );
+                    ), 2);
+                    $extraTotal = round($extraPrice * $guestCount, 2);
 
                     TenantDatabase::table('operation_extras')->insert([
                         'operation_id' => $operation->id,
                         'extra_id' => $extra->id,
                         'price' => $extraPrice,
-                        'quantity' => 1,
-                        'amount_total' => $extraPrice,
+                        'quantity' => $guestCount,
+                        'amount_total' => $extraTotal,
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
+
+                    $extraAmount += $extraTotal;
                 }
+                $extraAmount = round($extraAmount, 2);
 
                 /*
                 |--------------------------------------------------------------------------
@@ -553,7 +556,7 @@ class StaffOperations extends Controller
                 $subtotal = max(
                     0,
                     (float) $validated['price']
-                    + (float) $validated['extra']
+                    + $extraAmount
                     - (float) $validated['discount']
                 );
 
@@ -607,6 +610,9 @@ class StaffOperations extends Controller
                         ? $customHotelName
                         : null;
                 }
+                if ($hasWithoutTransfer) {
+                    $operation->without_transfer = $withoutTransfer;
+                }
 
                 $operation->update([
 
@@ -624,7 +630,7 @@ class StaffOperations extends Controller
 
                     'id_currency' => $validated['currency_id'],
 
-                    'time_pickup' => $validated['pick_time'] ?? null,
+                    'time_pickup' => $withoutTransfer ? null : ($validated['pick_time'] ?? null),
 
                     /*
                     |--------------------------------------------------------------------------
@@ -656,9 +662,9 @@ class StaffOperations extends Controller
                     |--------------------------------------------------------------------------
                     */
 
-                    'subtotal' => $validated['price'],
+                    'subtotal' => $subtotal,
 
-                    'amount_extra' => $validated['extra'],
+                    'amount_extra' => $extraAmount,
 
                     'amount_discount' => $validated['discount'],
 
@@ -873,6 +879,7 @@ class StaffOperations extends Controller
 
     public function ticketDownloadPage(Ticket $ticket)
     {
+        $this->authorizeStaffTicket($ticket);
         $ticket->loadMissing(['operation.currency', 'operation.tripHotel.hotel']);
 
         return view('staff.Operations.ticket-download', [
@@ -883,15 +890,40 @@ class StaffOperations extends Controller
 
     public function ticketPdf(Ticket $ticket)
     {
+        $this->authorizeStaffTicket($ticket);
         $ticket->loadMissing(['operation.currency', 'operation.tripHotel.hotel']);
         $linkUrl = route('operation.ticket', $ticket->token);
         $render = new Svg;
         $render->setWidth(200);
         $render->setHeight(200);
         $qrCode = base64_encode((new Writer($render))->writeString($linkUrl));
-        $pdf = Pdf::loadView('staff.Operations.ticket-pdf', compact('qrCode', 'ticket'));
+        $company = Companies::query()->find($ticket->operation?->id_company);
+        $companyName = $company?->name ?: 'ReefOS';
+        $logoPath = public_path('images/reefos-logo.png');
+        $companyLogo = is_file($logoPath)
+            ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath))
+            : null;
+
+        $pdf = Pdf::loadView(
+            'staff.Operations.ticket-pdf',
+            compact('qrCode', 'ticket', 'companyName', 'companyLogo')
+        )->setPaper('A4', 'portrait');
 
         return $pdf->download(($ticket->operation?->booking_id ?: $ticket->ticket_code).'.pdf');
+    }
+
+    private function authorizeStaffTicket(Ticket $ticket): void
+    {
+        $staff = Auth::guard('staff')->user();
+
+        abort_unless(
+            $staff
+                && $ticket->operation_id
+                && StaffRegionAccess::operationQuery($staff)
+                    ->whereKey($ticket->operation_id)
+                    ->exists(),
+            404
+        );
     }
 
     public function showTicket(string $token)
