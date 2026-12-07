@@ -45,6 +45,7 @@ class SupplierPurchaseController extends Controller
         $expenseAccounts = $this->expenseAccounts();
         $cashAccounts = $this->cashAccounts();
         $regions = TenantDatabase::table('regions')->where('is_active', true)->orderBy('name')->pluck('name');
+        $currencies = $this->standardCurrencies();
 
         return view('admin.pages.supplier-purchases', $this->pageData([
             'suppliers' => $suppliers,
@@ -54,6 +55,7 @@ class SupplierPurchaseController extends Controller
             'regions' => $regions,
             'filters' => $filters,
             'requestKey' => (string) Str::uuid(),
+            'currencies' => $currencies,
         ]));
     }
 
@@ -64,6 +66,7 @@ class SupplierPurchaseController extends Controller
         $filters = $request->validate([
             'supplier_id' => ['nullable', 'integer'],
             'payment_method' => ['nullable', 'in:cash,credit'],
+            'currency_code' => ['nullable', 'in:EGP,EUR,GBP,USD'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
         ]);
@@ -93,6 +96,7 @@ class SupplierPurchaseController extends Controller
             })
             ->when(! empty($filters['supplier_id']), fn ($query) => $query->where('sp.supplier_id', $filters['supplier_id']))
             ->when(! empty($filters['payment_method']), fn ($query) => $query->where('sp.payment_method', $filters['payment_method']))
+            ->when(! empty($filters['currency_code']), fn ($query) => $query->where('sp.currency_code', $filters['currency_code']))
             ->when(! empty($filters['from']), fn ($query) => $query->where('sp.purchase_date', '>=', $filters['from']))
             ->when(! empty($filters['to']), fn ($query) => $query->where('sp.purchase_date', '<=', $filters['to']))
             ->orderByDesc('sp.purchase_date')
@@ -105,6 +109,7 @@ class SupplierPurchaseController extends Controller
                 'sp.amount',
                 'sp.paid_amount',
                 'sp.status',
+                'sp.currency_code',
                 'sp.reference_number',
                 'sp.notes',
                 'sp.liability_transaction_id',
@@ -135,6 +140,7 @@ class SupplierPurchaseController extends Controller
                 'remaining_amount' => $row->payment_method === 'credit' ? max(0, $amount - $paid) : 0,
                 'status' => $row->status,
                 'notes' => $row->notes,
+                'currency_code' => $row->currency_code ?? 'EGP',
             ];
         });
 
@@ -189,6 +195,7 @@ class SupplierPurchaseController extends Controller
                     'remaining_amount' => $amount,
                     'status' => 'unpaid',
                     'notes' => $row->notes,
+                    'currency_code' => 'EGP',
                 ];
             }));
         }
@@ -210,6 +217,7 @@ class SupplierPurchaseController extends Controller
             'rows' => $rows,
             'summary' => $summary,
             'filters' => $filters,
+            'currencies' => $this->standardCurrencies(),
         ]));
     }
 
@@ -227,13 +235,18 @@ class SupplierPurchaseController extends Controller
             'paid_amount' => ['nullable', 'required_if:payment_method,credit', 'regex:/^\d{1,13}(?:\.\d{1,2})?$/D'],
             'region' => ['required', 'string', 'max:100', Rule::exists('regions', 'name')->where('tenant_id', TenantContext::id())->where('is_active', true)],
             'notes' => ['nullable', 'string', 'max:2000'],
-            'currency_code' => ['required', 'in:EGP'],
+            'currency_code' => ['required', 'in:EGP,EUR,GBP,USD'],
             'request_key' => ['required', 'uuid'],
         ]);
 
         $supplier = Supplier::query()->findOrFail($data['supplier_id']);
         abort_unless((int) $supplier->tenant_id === TenantContext::id(), 404);
         $expense = $this->accounting->assertEligibleOperationExpenseAccount((int) $data['expense_account_id']);
+        if (! $this->accountMatchesCurrency($expense, $data['currency_code'])) {
+            throw ValidationException::withMessages([
+                'expense_account_id' => 'حساب المصروف لا يطابق عملة المشتريات.',
+            ]);
+        }
 
         $amountCents = $this->moneyToCents($data['amount']);
         $paidCents = $data['payment_method'] === 'credit'
@@ -253,6 +266,11 @@ class SupplierPurchaseController extends Controller
         if ($data['payment_method'] === 'cash'
             || ($data['payment_method'] === 'credit' && $paidCents > 0)) {
             $cash = $this->eligibleCashAccount((int) $data['cash_account_id']);
+            if (! $this->accountMatchesCurrency($cash, $data['currency_code'])) {
+                throw ValidationException::withMessages([
+                    'cash_account_id' => 'حساب الصندوق أو البنك لا يطابق عملة المشتريات.',
+                ]);
+            }
         }
 
         return DB::transaction(function () use ($supplier, $expense, $cash, $data, $amountCents, $paidCents) {
@@ -274,7 +292,7 @@ class SupplierPurchaseController extends Controller
                 $liabilityTransaction = $this->accounting->postTransaction($supplier, 'liability', [
                     'amount' => number_format($amountCents / 100, 2, '.', ''),
                     'transaction_date' => $data['purchase_date'],
-                    'currency_code' => 'EGP',
+                    'currency_code' => $data['currency_code'],
                     'counterpart_account_id' => $expense->id,
                     'reference_number' => $data['reference_number'] ?? null,
                     'notes' => 'شراء من المورد'.($data['notes'] ? ' — '.$data['notes'] : ''),
@@ -286,7 +304,7 @@ class SupplierPurchaseController extends Controller
                     $paymentTransaction = $this->accounting->postTransaction($supplier, 'payment', [
                         'amount' => number_format($paidCents / 100, 2, '.', ''),
                         'transaction_date' => $data['purchase_date'],
-                        'currency_code' => 'EGP',
+                        'currency_code' => $data['currency_code'],
                         'counterpart_account_id' => $cashAccountId = $cash ? $cash->id : $this->defaultCashAccountId(),
                         'reference_number' => $data['reference_number'] ?? null,
                         'notes' => 'دفعة مرتبطة بعملية شراء'.($data['notes'] ? ' — '.$data['notes'] : ''),
@@ -317,7 +335,7 @@ class SupplierPurchaseController extends Controller
                 'amount' => number_format($amountCents / 100, 2, '.', ''),
                 'paid_amount' => number_format($paidCents / 100, 2, '.', ''),
                 'status' => $status,
-                'currency_code' => 'EGP',
+                'currency_code' => $data['currency_code'],
                 'region' => $data['region'],
                 'notes' => $data['notes'] ?? null,
                 'request_key' => $data['request_key'],
@@ -352,13 +370,18 @@ class SupplierPurchaseController extends Controller
             throw ValidationException::withMessages(['amount' => 'المبلغ يجب أن يكون موجبًا ولا يتجاوز المبلغ المتبقي.']);
         }
         $cash = $this->eligibleCashAccount((int) $data['cash_account_id']);
+        if (! $this->accountMatchesCurrency($cash, (string) $purchase->currency_code)) {
+            throw ValidationException::withMessages([
+                'cash_account_id' => 'حساب الصندوق أو البنك لا يطابق عملة الشراء.',
+            ]);
+        }
         $supplier = Supplier::query()->findOrFail($purchase->supplier_id);
 
         DB::transaction(function () use ($purchase, $supplier, $cash, $data, $amountCents, $remainingCents): void {
             $payment = $this->accounting->postTransaction($supplier, 'payment', [
                 'amount' => number_format($amountCents / 100, 2, '.', ''),
                 'transaction_date' => $data['payment_date'],
-                'currency_code' => 'EGP',
+                'currency_code' => $purchase->currency_code,
                 'counterpart_account_id' => $cash->id,
                 'reference_number' => $data['reference_number'] ?? $purchase->reference_number,
                 'notes' => 'دفعة مرتبطة بعملية شراء'.($data['notes'] ? ' — '.$data['notes'] : ''),
@@ -388,7 +411,7 @@ class SupplierPurchaseController extends Controller
             ->where('is_supplier_account', false)
             ->where('is_supplier_payables_parent', false)
             ->orderBy('acc_no')
-            ->get(['id', 'acc_no', 'name']);
+            ->get(['id', 'acc_no', 'name', 'currency_id']);
     }
 
     private function cashAccounts()
@@ -398,7 +421,7 @@ class SupplierPurchaseController extends Controller
             ->where('is_active', true)
             ->where('is_cashbox', true)
             ->orderBy('acc_no')
-            ->get(['id', 'acc_no', 'name']);
+            ->get(['id', 'acc_no', 'name', 'currency_id']);
     }
 
     private function eligibleCashAccount(int $accountId): object
@@ -422,13 +445,75 @@ class SupplierPurchaseController extends Controller
         return (int) $account->id;
     }
 
+    private function standardCurrencies()
+    {
+        if (! Schema::hasTable('currencies')) {
+            return collect();
+        }
+        $columns = ['id', 'code'];
+        if (Schema::hasColumn('currencies', 'name')) {
+            $columns[] = 'name';
+        }
+        if (Schema::hasColumn('currencies', 'symbol')) {
+            $columns[] = 'symbol';
+        }
+        $currencyQuery = TenantDatabase::table('currencies')
+            ->whereIn('code', ['EGP', 'EUR', 'GBP', 'USD']);
+        if (Schema::hasColumn('currencies', 'is_active')) {
+            $currencyQuery->where('is_active', true);
+        }
+
+        return $currencyQuery
+            ->orderByRaw("CASE code WHEN 'EGP' THEN 1 WHEN 'EUR' THEN 2 WHEN 'GBP' THEN 3 WHEN 'USD' THEN 4 ELSE 5 END")
+            ->get($columns);
+    }
+
+    private function accountMatchesCurrency(object $account, string $currencyCode): bool
+    {
+        $currencyId = TenantDatabase::table('currencies')
+            ->where('code', $currencyCode)
+            ->where('is_active', true)
+            ->value('id');
+
+        return $currencyId && (
+            $account->currency_id === null
+                ? $currencyCode === 'EGP'
+                : (int) $account->currency_id === (int) $currencyId
+        );
+    }
+
+    private function currencyExchangeRate(int $currencyId): float
+    {
+        if (Schema::hasTable('tenant_currency_rates')) {
+            $override = TenantDatabase::table('tenant_currency_rates')
+                ->where('currency_id', $currencyId)
+                ->value('exchange_rate');
+            if ($override !== null) {
+                $rate = (float) $override;
+                if (is_finite($rate) && $rate > 0) {
+                    return $rate;
+                }
+            }
+        }
+
+        $rate = (float) TenantDatabase::table('currencies')->where('id', $currencyId)->value('exchange_rate');
+        return is_finite($rate) && $rate > 0 ? $rate : 1.0;
+    }
+
     private function postCashPurchase(object $expense, object $cash, int $amountCents, array $data): void
     {
         $tenantId = TenantContext::id();
-        $currency = DB::table('currencies')->where('code', 'EGP')->where('is_active', true)->first();
-        abort_unless($currency, 422, 'عملة EGP غير مفعلة.');
+        $currency = DB::table('currencies')
+            ->where('code', $data['currency_code'])
+            ->where('is_active', true)
+            ->first();
+        abort_unless($currency, 422, 'العملة المحددة غير مفعلة.');
 
         $amount = number_format($amountCents / 100, 2, '.', '');
+        $exchangeRate = (string) $currency->code === 'EGP'
+            ? 1.0
+            : $this->currencyExchangeRate((int) $currency->id);
+        $baseAmount = number_format(round($amountCents * $exchangeRate) / 100, 2, '.', '');
         $now = now();
         $movementNo = 'PUR-'.str_replace('-', '', $data['request_key']);
         $entryId = TenantDatabase::table('journal_entries')->insertGetId([
@@ -443,10 +528,31 @@ class SupplierPurchaseController extends Controller
             'created_at' => $now,
             'updated_at' => $now,
         ]);
-        TenantDatabase::table('journal_lines')->insert([
-            ['tenant_id' => $tenantId, 'entry_id' => $entryId, 'account_id' => $expense->id, 'debit' => $amount, 'credit' => 0],
-            ['tenant_id' => $tenantId, 'entry_id' => $entryId, 'account_id' => $cash->id, 'debit' => 0, 'credit' => $amount],
-        ]);
+        $journalLines = [
+            [
+                'tenant_id' => $tenantId,
+                'entry_id' => $entryId,
+                'account_id' => $expense->id,
+                'debit' => $baseAmount,
+                'credit' => 0,
+            ],
+            [
+                'tenant_id' => $tenantId,
+                'entry_id' => $entryId,
+                'account_id' => $cash->id,
+                'debit' => 0,
+                'credit' => $baseAmount,
+            ],
+        ];
+        if (Schema::hasColumn('journal_lines', 'currency_id')
+            && Schema::hasColumn('journal_lines', 'currency_amount')) {
+            $journalLines = array_map(fn (array $line): array => $line + [
+                'currency_id' => (int) $currency->id,
+                'currency_amount' => $amount,
+                'exchange_rate' => $exchangeRate,
+            ], $journalLines);
+        }
+        TenantDatabase::table('journal_lines')->insert($journalLines);
     }
 
     private function moneyToCents(string $amount): int

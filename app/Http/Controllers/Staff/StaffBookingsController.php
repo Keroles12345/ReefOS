@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\customers;
 use App\Models\operations;
 use App\Services\StaffRegionAccess;
+use App\Services\SplitCurrencyPaymentAccountingService;
 use App\Support\TenantDatabase;
 use App\Support\SystemPermissions;
 use Carbon\Carbon;
@@ -28,6 +29,68 @@ use Illuminate\Validation\ValidationException;
 
 class StaffBookingsController extends Controller
 {
+    public function collectPayments(
+        Request $request,
+        int $operation,
+        SplitCurrencyPaymentAccountingService $payments,
+        \App\Services\BookingLifecycleService $lifecycle,
+        \App\Services\BookingNotificationDispatcher $notifications,
+    ): \Illuminate\Http\JsonResponse {
+        $staff = $this->staff();
+        $booking = $this->findAccessibleBooking($operation);
+        $key = $request->header('Idempotency-Key');
+        if (! is_string($key) || ! \Illuminate\Support\Str::isUuid($key)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'Idempotency-Key' => 'A UUID Idempotency-Key header is required.',
+            ]);
+        }
+
+        $data = $request->validate([
+            'tenders' => ['required', 'array', 'min:1', 'max:20'],
+            'tenders.*.payment_method' => ['required', 'string', \Illuminate\Validation\Rule::in(['cash', 'visa', 'ewallet'])],
+            'tenders.*.currency_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('currencies', 'id')->where('is_active', true)],
+            'tenders.*.amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+        ]);
+        $result = $payments->collectStaffBatch($booking, $data['tenders'], $key);
+        $updated = $booking->fresh();
+        if ((float) $updated->amount_remaining <= 0.001) {
+            if ($updated->booking_status === 'pending') {
+                $updated = $lifecycle->transition(
+                    (int) $updated->id,
+                    (int) $updated->tenant_id,
+                    'confirmed',
+                    (int) $staff->id,
+                    'Booking confirmed after staff payment collection.',
+                    'user',
+                    (string) $staff->id,
+                );
+                $notifications->dispatch($updated, 'confirmed', 'The booking was confirmed after payment collection.');
+            }
+            if ($updated->booking_status === 'confirmed') {
+                $updated = $lifecycle->transition(
+                    (int) $updated->id,
+                    (int) $updated->tenant_id,
+                    'paid',
+                    (int) $staff->id,
+                    'Booking fully paid through staff collection.',
+                    'user',
+                    (string) $staff->id,
+                );
+                $notifications->dispatch($updated, 'paid', 'The booking was fully paid.');
+            }
+        }
+
+        return response()->json([
+            'data' => [
+                'batch_id' => $result['batch_id'],
+                'replayed' => $result['replayed'],
+                'payments' => $result['payments'],
+                'amount_paid' => $updated->amount_paid,
+                'amount_remaining' => $updated->amount_remaining,
+            ],
+        ], $result['replayed'] ? 200 : 201);
+    }
+
     private const PAGE_SIZE = 10;
 
     private const BOOKING_STATUSES = [
@@ -127,11 +190,36 @@ class StaffBookingsController extends Controller
             ->filter()
             ->values()
             ->all());
+        $unappliedAdvanceAmount = 0.0;
+        if (Schema::hasColumn('payments', 'unapplied_base_amount')) {
+            $unappliedAdvanceAmount = (float) Payment::query()
+                ->where('operation_id', $booking->id)
+                ->whereIn('status', ['succeeded', 'partially_refunded', 'refunded'])
+                ->whereNotNull('journal_entry_id')
+                ->get(['amount', 'amount_refunded', 'unapplied_base_amount'])
+                ->sum(function (Payment $payment): float {
+                    $refundRatio = (float) $payment->amount > 0
+                        ? min(1, (float) $payment->amount_refunded / (float) $payment->amount)
+                        : 0;
+
+                    return (float) $payment->unapplied_base_amount * (1 - $refundRatio);
+                });
+        }
 
         return view('staff.bookings.show', [
             'booking' => $booking,
             'extras' => $booking->extras,
+            'unappliedAdvanceAmount' => round($unappliedAdvanceAmount, 2),
             'bookingRow' => $this->bookingRow($booking, $canViewTickets),
+            'paymentMethods' => $this->paymentMethodOptions(),
+            'currencies' => currency()->allForTenant()
+                ->map(fn (Currencies $currency): array => [
+                    'id' => (int) $currency->id,
+                    'name' => (string) $currency->name,
+                    'code' => (string) $currency->code,
+                    'exchange_rate' => (float) $currency->exchange_rate,
+                ])
+                ->values(),
         ]);
     }
 
@@ -233,6 +321,14 @@ class StaffBookingsController extends Controller
             $input['infants'] = $input['info'];
             $request->merge(['infants' => $input['info']]);
         }
+        $withoutTransfer = in_array(
+            strtolower((string) $request->input('without_transfer', '0')),
+            ['1', 'true', 'on', 'yes'],
+            true,
+        );
+        if ($withoutTransfer) {
+            $request->merge(['pick_time' => null]);
+        }
 
         $validated = $request->validate([
             'customer_id' => ['nullable', 'integer'],
@@ -241,7 +337,9 @@ class StaffBookingsController extends Controller
             'hotel_id' => ['nullable', 'integer'],
             'hotel_name' => ['required', 'string', 'max:255'],
             'without_transfer' => ['nullable', 'boolean'],
-            'pick_time' => ['nullable', 'date_format:H:i'],
+            'pick_time' => $withoutTransfer
+                ? ['exclude']
+                : ['nullable', 'date_format:H:i'],
             'trip_date' => ['required', 'date_format:Y-m-d'],
             'trip_time' => ['required', 'date_format:H:i'],
             'adults' => ['required', 'integer', 'min:0'],
@@ -254,10 +352,11 @@ class StaffBookingsController extends Controller
             'price' => ['required', 'numeric', 'min:0'],
             'discount' => ['required', 'numeric', 'min:0'],
             'rate_tax' => ['required', 'numeric', 'min:0', 'max:100'],
-            'method_payment' => ['required', Rule::in(['cash', 'credit'])],
             'paid' => ['nullable', 'numeric', 'min:0'],
             'remarks' => ['nullable', 'string', 'max:5000'],
         ]);
+        $validated['without_transfer'] = $withoutTransfer;
+        $validated['method_payment'] = $existingBooking->method_payment ?: 'credit';
 
         $updated = DB::transaction(function () use ($validated, $staff, $operation): operations {
             // Every lookup starts from the regional-access query and then locks
@@ -709,14 +808,15 @@ class StaffBookingsController extends Controller
             ->orderBy('trips.name')
             ->get(['trips.id', 'trips.name', 'trips.region_id']);
         $currencies = Currencies::query()
-            ->where(function ($query) use ($booking): void {
-                $query->where('is_active', true);
-                if ($booking->id_currency && $this->isFinanciallyLocked($booking)) {
-                    $query->orWhereKey($booking->id_currency);
-                }
-            })
+            ->where('is_active', true)
             ->orderBy('name')
-            ->get();
+            ->get(['id', 'name', 'code'])
+            ->map(fn (Currencies $currency): array => [
+                'id' => (int) $currency->id,
+                'name' => (string) $currency->name,
+                'code' => (string) $currency->code,
+            ])
+            ->values();
         $regionIds = StaffRegionAccess::regionIds($staff);
         $hotels = $trips->isEmpty() || $regionIds === []
             ? collect()
@@ -752,9 +852,19 @@ class StaffBookingsController extends Controller
             'companies' => Companies::query()->where('status', true)->orderBy('name')->get(['id', 'name']),
             'customers' => customers::query()->orderBy('name')->get(['id', 'name']),
             'currencies' => $currencies,
+            'paymentMethods' => $this->paymentMethodOptions(),
             'extras' => Extras::query()->where('status', true)->orderBy('name')->get(['id', 'name', 'price']),
             'hotels' => $hotels,
             'activeHotels' => $hotels,
+        ];
+    }
+
+    private function paymentMethodOptions(): array
+    {
+        return [
+            ['value' => 'cash', 'label' => __('نقدًا')],
+            ['value' => 'visa', 'label' => __('بطاقة بنكية')],
+            ['value' => 'ewallet', 'label' => __('محفظة إلكترونية')],
         ];
     }
 

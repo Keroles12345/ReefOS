@@ -68,6 +68,13 @@ class SuperAdminTenantManagementTest extends TestCase
             $table->string('acc_no');
             $table->string('name');
             $table->string('type')->default('');
+            $table->foreignId('currency_id')->nullable();
+            $table->boolean('is_cashbox')->default(false);
+        });
+        Schema::create('currencies', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('code')->unique();
         });
         Schema::create('accounts', function (Blueprint $table) {
             $table->id();
@@ -78,6 +85,8 @@ class SuperAdminTenantManagementTest extends TestCase
             $table->boolean('is_system')->default(false);
             $table->decimal('opening_balance', 15, 2)->default(0);
             $table->decimal('budget', 15, 2)->default(0);
+            $table->foreignId('currency_id')->nullable();
+            $table->boolean('is_cashbox')->default(false);
             $table->timestamps();
         });
         Schema::create('journal_entries', function (Blueprint $table) {
@@ -114,6 +123,7 @@ class SuperAdminTenantManagementTest extends TestCase
         Schema::dropIfExists('audit_log');
         Schema::dropIfExists('companies');
         Schema::dropIfExists('account_templates');
+        Schema::dropIfExists('currencies');
         Schema::dropIfExists('journal_lines');
         Schema::dropIfExists('journal_entries');
         Schema::dropIfExists('accounts');
@@ -234,6 +244,14 @@ class SuperAdminTenantManagementTest extends TestCase
 
     public function test_new_tenant_gets_a_booking_company_record(): void
     {
+        $usdId = DB::table('currencies')->insertGetId(['name' => 'US Dollar', 'code' => 'USD']);
+        DB::table('account_templates')->insert([
+            'acc_no' => '1104',
+            'name' => 'USD Cash',
+            'type' => 'أصول',
+            'currency_id' => $usdId,
+            'is_cashbox' => true,
+        ]);
         $mainTenant = Tenant::query()->create(['name' => 'الشركة الرئيسية', 'status' => true]);
         DB::table('extras')->insert([
             'tenant_id' => $mainTenant->id,
@@ -278,6 +296,12 @@ class SuperAdminTenantManagementTest extends TestCase
             'name' => 'Lunch',
             'price' => 15,
             'status' => true,
+        ]);
+        $this->assertDatabaseHas('accounts', [
+            'tenant_id' => $tenantId,
+            'acc_no' => '1104',
+            'currency_id' => $usdId,
+            'is_cashbox' => true,
         ]);
     }
 

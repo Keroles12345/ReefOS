@@ -87,6 +87,24 @@
             </span>
         </div>
 
+        @if($canViewTickets)
+            <form id="bulk-ticket-print-form" method="POST" action="{{ route('staff.bookings.tickets.print') }}" target="_blank" class="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-teal-50/60 px-4 py-3 sm:px-5">
+                @csrf
+                <button type="submit" data-print-selected-submit disabled class="inline-flex min-h-10 items-center justify-center rounded-lg bg-teal-700 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                    {{ __('طباعة التذاكر المحددة') }}
+                </button>
+                <button type="button" data-clear-ticket-selection class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
+                    {{ __('إلغاء التحديد') }}
+                </button>
+                <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input type="checkbox" data-select-visible-tickets class="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600">
+                    {{ __('تحديد تذاكر الحجوزات الظاهرة') }}
+                </label>
+                <span data-ticket-selection-count class="text-sm text-slate-600" aria-live="polite">{{ __('لم يتم تحديد تذاكر') }}</span>
+                <span class="text-xs text-slate-500">{{ __('كل حجز يطبع تذكرته مرة واحدة، وتضم صفحة A4 حتى 3 حجوزات.') }}</span>
+            </form>
+        @endif
+
         <div id="staff-bookings-list" class="divide-y divide-slate-100" aria-live="polite" aria-busy="false">
             @if($staffBookings->getCollection()->isEmpty())
                 <div id="staff-bookings-empty" class="px-5 py-14 text-center">
@@ -137,4 +155,42 @@
         </div>
     </section>
 </main>
+@if($canViewTickets)
+    <script>
+        (() => {
+            const list = document.getElementById('staff-bookings-list');
+            const form = document.getElementById('bulk-ticket-print-form');
+            if (!list || !form) return;
+
+            const checkboxes = () => [...list.querySelectorAll('[data-print-ticket]')];
+            const submit = form.querySelector('[data-print-selected-submit]');
+            const selectVisible = form.querySelector('[data-select-visible-tickets]');
+            const selectionCount = form.querySelector('[data-ticket-selection-count]');
+
+            function updateSelection() {
+                const tickets = checkboxes();
+                const selectedCount = tickets.filter(ticket => ticket.checked).length;
+                submit.disabled = selectedCount === 0;
+                selectionCount.textContent = selectedCount
+                    ? `{{ __('تم تحديد :count تذكرة', ['count' => ':count']) }}`.replace(':count', selectedCount)
+                    : '{{ __('لم يتم تحديد تذاكر') }}';
+                selectVisible.checked = tickets.length > 0 && selectedCount === tickets.length;
+                selectVisible.indeterminate = selectedCount > 0 && selectedCount < tickets.length;
+            }
+
+            list.addEventListener('change', event => {
+                if (event.target.matches('[data-print-ticket]')) updateSelection();
+            });
+            selectVisible.addEventListener('change', () => {
+                checkboxes().forEach(ticket => { ticket.checked = selectVisible.checked; });
+                updateSelection();
+            });
+            form.querySelector('[data-clear-ticket-selection]').addEventListener('click', () => {
+                checkboxes().forEach(ticket => { ticket.checked = false; });
+                updateSelection();
+            });
+            updateSelection();
+        })();
+    </script>
+@endif
 @endsection

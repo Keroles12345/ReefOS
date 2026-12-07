@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\accounts;
+use App\Models\Currencies;
 use App\Models\User;
 use App\Support\TenantContext;
 use App\Support\TenantDatabase;
+use App\Support\SystemPermissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -35,6 +37,8 @@ class AccountingController extends Controller
     private const ENTRY_TYPES = ['عادي', 'تسوية', 'افتتاحي', 'إقفال'];
 
     private const ACCOUNT_TYPES = ['أصول', 'خصوم', 'حقوق ملكية', 'إيرادات', 'مصروفات', 'أخرى'];
+
+    private const MAX_CASH_TRANSFER_AMOUNT = '9999999999999.99';
 
     private const USER_ROLES = ['admin', 'accountant', 'viewer', 'account_user', 'staff', 'supervisor', 'customer'];
 
@@ -144,8 +148,173 @@ class AccountingController extends Controller
     public function page(string $view)
     {
         $data = $this->viewData();
+        if ($view === 'accounts') {
+            $data['currencies'] = Currencies::query()
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get(['id', 'name', 'code']);
+        }
 
         return view('admin.pages.'.$view, $data);
+    }
+
+    public function cashPage()
+    {
+        $tenantId = TenantContext::id();
+        abort_if($tenantId === null, 403);
+
+        abort_if(
+            ! Schema::hasColumn('accounts', 'currency_id')
+                || ! Schema::hasColumn('journal_lines', 'currency_id')
+                || ! Schema::hasColumn('journal_lines', 'currency_amount'),
+            503,
+            'دعم عملات الحسابات غير مثبت بعد.',
+        );
+
+        $accounts = TenantDatabase::table('accounts')
+            ->where('type', 'أصول')
+            ->where('is_cashbox', true)
+            ->where('is_active', true)
+            ->orderByRaw('CAST(acc_no AS UNSIGNED), acc_no')
+            ->get(['id', 'acc_no', 'name', 'currency_id', 'opening_balance']);
+
+        $currencies = Currencies::query()
+            ->get(['id', 'name', 'code', 'symbol', 'exchange_rate'])
+            ->keyBy('id');
+        $egp = $currencies->firstWhere('code', 'EGP');
+        abort_if(! $egp, 500, 'العملة الأساسية EGP غير معرفة.');
+        $egpCurrencyId = (int) $egp->id;
+
+        $overrides = TenantDatabase::table('tenant_currency_rates')
+            ->pluck('exchange_rate', 'currency_id');
+
+        $movements = collect();
+        if ($accounts->isNotEmpty()) {
+            $invalidCurrencyLine = '(jl.currency_id IS NULL AND jl.currency_amount IS NOT NULL)'
+                .' OR (jl.currency_id IS NULL AND jl.currency_amount IS NULL'
+                .' AND COALESCE(a.currency_id, ?) <> ?)'
+                .' OR (jl.currency_id IS NOT NULL AND (jl.currency_amount IS NULL'
+                .' OR jl.currency_id <> COALESCE(a.currency_id, ?)))';
+
+            $movements = TenantDatabase::table('journal_lines as jl')
+                ->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+                ->join('accounts as a', 'a.id', '=', 'jl.account_id')
+                ->where('jl.tenant_id', $tenantId)
+                ->where('a.tenant_id', $tenantId)
+                ->where('je.tenant_id', $tenantId)
+                ->where('je.status', 'posted')
+                ->whereIn('jl.account_id', $accounts->pluck('id'))
+                ->select('jl.account_id')
+                ->selectRaw(
+                    'COALESCE(SUM(CASE'
+                        .' WHEN jl.currency_id IS NULL AND jl.currency_amount IS NULL'
+                        .' AND COALESCE(a.currency_id, ?) = ? THEN jl.debit - jl.credit'
+                        .' WHEN jl.currency_amount IS NOT NULL'
+                        .' AND jl.currency_id = COALESCE(a.currency_id, ?)'
+                        .' THEN CASE WHEN jl.debit > 0 THEN jl.currency_amount ELSE -jl.currency_amount END'
+                        .' ELSE 0 END), 0) AS movement',
+                    [$egpCurrencyId, $egpCurrencyId, $egpCurrencyId],
+                )
+                ->selectRaw(
+                    "SUM(CASE WHEN {$invalidCurrencyLine} THEN 1 ELSE 0 END) AS invalid_currency_lines",
+                    [$egpCurrencyId, $egpCurrencyId, $egpCurrencyId],
+                )
+                ->selectRaw(
+                    "COALESCE(SUM(CASE WHEN {$invalidCurrencyLine} THEN jl.debit - jl.credit ELSE 0 END), 0) AS invalid_egp_movement",
+                    [$egpCurrencyId, $egpCurrencyId, $egpCurrencyId],
+                )
+                ->groupBy('jl.account_id', 'a.currency_id')
+                ->get()
+                ->keyBy('account_id');
+        }
+
+        $cashCurrencyExceptions = $movements
+            ->filter(fn ($movement): bool => (int) $movement->invalid_currency_lines > 0)
+            ->map(function ($movement) use ($accounts): array {
+                $account = $accounts->firstWhere('id', $movement->account_id);
+
+                return [
+                    'account_name' => $account->name,
+                    'account_number' => $account->acc_no,
+                    'count' => (int) $movement->invalid_currency_lines,
+                    'egp_amount' => round((float) $movement->invalid_egp_movement, 2),
+                ];
+            })
+            ->values();
+
+        $balances = $accounts
+            ->map(function ($account) use ($currencies, $egp, $movements, $overrides): array {
+                $currency = $account->currency_id === null
+                    ? $egp
+                    : $currencies->get($account->currency_id);
+                abort_if(! $currency, 500, 'عملة أحد حسابات الصندوق غير معرفة.');
+
+                $rate = $currency->code === 'EGP'
+                    ? 1.0
+                    : (float) ($overrides->get($currency->id) ?? $currency->exchange_rate);
+                abort_if($rate <= 0, 500, 'سعر صرف إحدى عملات الصندوق غير صالح.');
+
+                $account->currency_code = (string) $currency->code;
+                $account->currency_name = (string) $currency->name;
+                $account->current_balance = round(
+                    (float) $account->opening_balance
+                        + (float) ($movements->get($account->id)->movement ?? 0),
+                    2,
+                );
+                $account->currency_name = $currency->name;
+                $account->currency_code = $currency->code;
+
+                return [
+                    'currency_name' => $currency->name,
+                    'currency_code' => $currency->code,
+                    'currency_symbol' => $currency->symbol ?: $currency->code,
+                    'exchange_rate' => $rate,
+                    'amount' => $account->current_balance,
+                    'egp_amount' => round($account->current_balance * $rate, 2),
+                    'account' => $account,
+                ];
+            })
+            ->groupBy('currency_code')
+            ->map(function ($rows) {
+                $first = $rows->first();
+
+                return [
+                    'currency_name' => $first['currency_name'],
+                    'currency_code' => $first['currency_code'],
+                    'currency_symbol' => $first['currency_symbol'],
+                    'exchange_rate' => $first['exchange_rate'],
+                    'amount' => round($rows->sum('amount'), 2),
+                    'egp_amount' => round($rows->sum('amount') * $first['exchange_rate'], 2),
+                    'accounts' => $rows->pluck('account'),
+                ];
+            })
+            ->sortBy(fn (array $row): string => $row['currency_code'] === 'EGP' ? '0' : $row['currency_code'])
+            ->values();
+        $transferRegions = TenantDatabase::table('regions')
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->pluck('name');
+        $cashTransferAccounts = $balances->flatMap(
+            fn (array $balance) => $balance['accounts']->map(fn ($account): array => [
+                'id' => (int) $account->id,
+                'acc_no' => (string) $account->acc_no,
+                'name' => (string) $account->name,
+                'currency_code' => (string) $account->currency_code,
+                'currency_name' => (string) $account->currency_name,
+                'balance' => (float) $account->current_balance,
+            ]),
+        )->values();
+
+        return view('admin.pages.cash', $this->viewData([
+            'cashBalances' => $balances,
+            'cashTransferAccounts' => $cashTransferAccounts,
+            'transferRegions' => $transferRegions,
+            'cashCurrencyExceptions' => $cashCurrencyExceptions,
+            'cashTotalEgp' => round(
+                $balances->sum('egp_amount') + $cashCurrencyExceptions->sum('egp_amount'),
+                2,
+            ),
+        ]));
     }
 
     public function dashboard()
@@ -261,7 +430,10 @@ class AccountingController extends Controller
             $parent->current_balance_includes_children = true;
         }
         if (Schema::hasColumn('accounts', 'is_supplier_payables_parent')) {
-            foreach ($accounts->where('is_supplier_payables_parent', true) as $parent) {
+            foreach ($accounts->filter(fn ($parent) => (bool) $parent->is_supplier_payables_parent
+                && ! ((string) $parent->acc_no === '2101'
+                    && $parent->type === 'خصوم'
+                    && $parent->parent_account_id === null)) as $parent) {
                 $parent->current_balance = round(
                     (float) $parent->current_balance
                         + (float) $accounts->where('parent_account_id', $parent->id)->sum('current_balance'),
@@ -270,8 +442,33 @@ class AccountingController extends Controller
                 $parent->current_balance_includes_children = true;
             }
         }
+        if (Schema::hasColumn('accounts', 'is_supplier_account')) {
+            foreach ($accounts->filter(fn ($account) => (string) $account->acc_no === '2101'
+                && $account->type === 'خصوم'
+                && $account->parent_account_id === null) as $parent) {
+                $supplierChildren = $accounts->filter(fn ($account) => (int) $account->parent_account_id === (int) $parent->id
+                    && (bool) $account->is_supplier_account);
+                if ($supplierChildren->isEmpty()) {
+                    continue;
+                }
+
+                $parent->current_balance = round(
+                    (float) $parent->current_balance + (float) $supplierChildren->sum('current_balance'),
+                    2,
+                );
+                $parent->current_balance_includes_children = true;
+            }
+        }
+        $accounts->each(function ($account): void {
+            if ((string) $account->acc_no === '2101'
+                && $account->type === 'خصوم'
+                && ! isset($account->parent_account_id)) {
+                $account->display_name = 'الموردون';
+            }
+        });
         if ($search = trim((string) $request->query('q'))) {
             $accounts = $accounts->filter(fn ($account) => str_contains((string) $account->acc_no, $search)
+                || str_contains((string) ($account->display_name ?? $account->name), $search)
                 || str_contains((string) $account->name, $search))->values();
         }
 
@@ -289,6 +486,7 @@ class AccountingController extends Controller
             'budget' => ['nullable', 'numeric', 'min:0'],
             'is_cashbox' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
+            'currency_id' => ['sometimes', 'nullable', 'integer', Rule::exists('currencies', 'id')->where('is_active', true)],
         ]);
         $parent = ! empty($data['parent_account_id'])
             ? TenantDatabase::table('accounts')->find((int) $data['parent_account_id'])
@@ -298,6 +496,15 @@ class AccountingController extends Controller
         $isCashbox = (bool) ($data['is_cashbox'] ?? false);
         $this->validateCashboxDesignation(trim($data['acc_no']), $type, $isCashbox);
         $accountFields = [];
+        if (array_key_exists('currency_id', $data)) {
+            if (! Schema::hasColumn('accounts', 'currency_id')) {
+                abort(503, 'Account currency support is not installed.');
+            }
+            if (! empty($data['currency_id']) && $type !== 'أصول') {
+                throw ValidationException::withMessages(['currency_id' => 'Only asset accounts may be denominated in a foreign currency.']);
+            }
+            $accountFields['currency_id'] = $data['currency_id'] ?: null;
+        }
         if (Schema::hasColumn('accounts', 'parent_account_id')) {
             $accountFields['parent_account_id'] = $parent?->id;
         }
@@ -343,6 +550,7 @@ class AccountingController extends Controller
             'budget' => ['nullable', 'numeric', 'min:0'],
             'is_cashbox' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
+            'currency_id' => ['sometimes', 'nullable', 'integer', Rule::exists('currencies', 'id')->where('is_active', true)],
         ]);
         $parentProvided = array_key_exists('parent_account_id', $data);
         $parent = $parentProvided && ! empty($data['parent_account_id'])
@@ -356,6 +564,31 @@ class AccountingController extends Controller
         }
         $isCashbox = (bool) ($data['is_cashbox'] ?? $account->is_cashbox ?? false);
         $this->validateCashboxDesignation((string) $account->acc_no, $type, $isCashbox);
+        $currencyChange = null;
+        if (array_key_exists('currency_id', $data)) {
+            if (! Schema::hasColumn('accounts', 'currency_id')) {
+                abort(503, 'Account currency support is not installed.');
+            }
+            if (! empty($data['currency_id']) && $type !== 'أصول') {
+                throw ValidationException::withMessages(['currency_id' => 'Only asset accounts may be denominated in a foreign currency.']);
+            }
+            $newCurrency = $data['currency_id'] ?: null;
+            if ((int) ($newCurrency ?? 0) !== (int) ($account->currency_id ?? 0)) {
+                $hasPaymentMapping = Schema::hasTable('payment_method_accounts')
+                    && DB::table('payment_method_accounts')->where('tenant_id', TenantContext::id())->where('account_id', $id)->exists();
+                $hasPaymentHistory = Schema::hasTable('payments')
+                    && Schema::hasColumn('payments', 'account_id')
+                    && DB::table('payments')->where('tenant_id', TenantContext::id())->where('account_id', $id)->exists();
+                $hasJournalHistory = Schema::hasTable('journal_lines')
+                    && DB::table('journal_lines')->where('tenant_id', TenantContext::id())->where('account_id', $id)->exists();
+                if ($hasPaymentMapping || $hasPaymentHistory || $hasJournalHistory) {
+                    throw ValidationException::withMessages([
+                        'currency_id' => 'An account with payment mappings or accounting history cannot be re-denominated.',
+                    ]);
+                }
+            }
+            $currencyChange = $newCurrency;
+        }
         if ($account->is_system && (
             trim($data['acc_no']) !== (string) $account->acc_no
             || ($data['type'] ?? '') !== (string) $account->type
@@ -377,6 +610,9 @@ class AccountingController extends Controller
             'budget' => $data['budget'] ?? 0,
             'updated_at' => now(),
         ];
+        if (array_key_exists('currency_id', $data)) {
+            $accountChanges['currency_id'] = $currencyChange;
+        }
         if (Schema::hasColumn('accounts', 'parent_account_id') && $parentProvided && ! $account->is_system) {
             $accountChanges['parent_account_id'] = $parent?->id;
         }
@@ -601,6 +837,318 @@ class AccountingController extends Controller
         });
 
         return response()->json(['entries' => $result, 'truncated' => $entries->count() >= $limit]);
+    }
+
+    public function createCashTransfer(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        abort_unless(
+            $user
+                && TenantContext::id() !== null
+                && (int) $user->tenant_id === (int) TenantContext::id()
+                && SystemPermissions::allows($user, 'journal', 'create'),
+            403
+        );
+
+        abort_unless(
+            Schema::hasColumn('accounts', 'currency_id')
+                && Schema::hasColumn('accounts', 'opening_balance')
+                && Schema::hasColumn('journal_entries', 'tenant_id')
+                && Schema::hasColumn('journal_lines', 'tenant_id')
+                && Schema::hasColumn('journal_lines', 'currency_id')
+                && Schema::hasColumn('journal_lines', 'currency_amount')
+                && Schema::hasColumn('journal_lines', 'exchange_rate')
+                && Schema::hasTable('tenant_currency_rates'),
+            503,
+            'Cash transfer currency accounting is not installed.'
+        );
+
+        $data = $request->validate([
+            'source_account_id' => ['required', 'integer', 'min:1'],
+            'destination_account_id' => ['required', 'integer', 'min:1', 'different:source_account_id'],
+            'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2', 'max:'.self::MAX_CASH_TRANSFER_AMOUNT],
+            'date' => ['required', 'date_format:Y-m-d'],
+            'region' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:4000'],
+            'idempotency_key' => ['required', 'uuid'],
+        ]);
+        if ((int) $data['source_account_id'] === (int) $data['destination_account_id']) {
+            throw ValidationException::withMessages([
+                'destination_account_id' => 'The source and destination accounts must be different.',
+            ]);
+        }
+
+        $tenantId = (int) TenantContext::id();
+        $movementNo = 'CASH-TRANSFER-'.Str::lower($data['idempotency_key']);
+        $amount = number_format((float) $data['amount'], 2, '.', '');
+        $description = trim((string) ($data['description'] ?? ''));
+        $description = $description === '' ? null : $description;
+        $created = false;
+
+        try {
+            $entry = DB::transaction(function () use ($data, $tenantId, $movementNo, $amount, $description, &$created) {
+                $existing = DB::table('journal_entries')
+                    ->where('tenant_id', $tenantId)
+                    ->where('movement_no', $movementNo)
+                    ->first();
+                if ($existing) {
+                    $this->assertCashTransferReplayMatches(
+                        $existing,
+                        $data,
+                        $tenantId,
+                        $amount,
+                        $description,
+                    );
+
+                    return $existing;
+                }
+
+                $accountIds = [(int) $data['source_account_id'], (int) $data['destination_account_id']];
+                sort($accountIds, SORT_NUMERIC);
+                $accounts = DB::table('accounts')
+                    ->where('tenant_id', $tenantId)
+                    ->whereIn('id', $accountIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+                if ($accounts->count() !== 2) {
+                    throw ValidationException::withMessages([
+                        'accounts' => 'Select two active cashbox accounts owned by this tenant.',
+                    ]);
+                }
+
+                $source = $accounts->get((int) $data['source_account_id']);
+                $destination = $accounts->get((int) $data['destination_account_id']);
+                foreach ([$source, $destination] as $account) {
+                    if (! (bool) ($account->is_active ?? false)
+                        || ! (bool) ($account->is_cashbox ?? false)
+                        || (string) $account->type !== 'أصول') {
+                        throw ValidationException::withMessages([
+                            'accounts' => 'Select two active cashbox accounts owned by this tenant.',
+                        ]);
+                    }
+                }
+
+                $egp = DB::table('currencies')->where('code', 'EGP')->where('is_active', true)->first();
+                if (! $egp) {
+                    throw ValidationException::withMessages(['currency' => 'The tenant base currency is not configured.']);
+                }
+                $sourceCurrencyId = $source->currency_id === null ? (int) $egp->id : (int) $source->currency_id;
+                $destinationCurrencyId = $destination->currency_id === null ? (int) $egp->id : (int) $destination->currency_id;
+                if ($sourceCurrencyId !== $destinationCurrencyId) {
+                    throw ValidationException::withMessages([
+                        'destination_account_id' => 'Cash transfers must use accounts denominated in the same currency.',
+                    ]);
+                }
+
+                $currency = DB::table('currencies')
+                    ->where('id', $sourceCurrencyId)
+                    ->where('is_active', true)
+                    ->first();
+                if (! $currency) {
+                    throw ValidationException::withMessages(['currency' => 'The account currency is unavailable.']);
+                }
+                $tenantRate = $sourceCurrencyId === (int) $egp->id
+                    ? null
+                    : DB::table('tenant_currency_rates')
+                        ->where('tenant_id', $tenantId)
+                        ->where('currency_id', $sourceCurrencyId)
+                        ->value('exchange_rate');
+                $rate = $sourceCurrencyId === (int) $egp->id
+                    ? 1.0
+                    : (float) ($tenantRate ?? $currency->exchange_rate);
+                if (! is_finite($rate) || $rate <= 0) {
+                    throw ValidationException::withMessages([
+                        'currency' => 'A valid tenant exchange rate is required for this currency.',
+                    ]);
+                }
+                $baseAmount = round((float) $amount * $rate, 2);
+                if (! is_finite($baseAmount) || $baseAmount <= 0) {
+                    throw ValidationException::withMessages(['amount' => 'The converted transfer amount is invalid.']);
+                }
+                if ($baseAmount > (float) self::MAX_CASH_TRANSFER_AMOUNT) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'The converted transfer amount exceeds the journal amount limit.',
+                    ]);
+                }
+
+                $this->assertCashTransferSourceBalance(
+                    $source,
+                    $tenantId,
+                    $sourceCurrencyId,
+                    (int) $egp->id,
+                    $amount,
+                );
+
+                $region = DB::table('regions')
+                    ->where('tenant_id', $tenantId)
+                    ->where('name', $data['region'])
+                    ->where('is_active', true)
+                    ->first();
+                if (! $region) {
+                    throw ValidationException::withMessages([
+                        'region' => 'Select an active region owned by this tenant.',
+                    ]);
+                }
+
+                $now = now();
+                $entryId = DB::table('journal_entries')->insertGetId([
+                    'tenant_id' => $tenantId,
+                    'movement_no' => $movementNo,
+                    'entry_date' => $data['date'],
+                    'description' => $description,
+                    'region' => $region->name,
+                    'status' => 'posted',
+                    'entry_type' => 'عادي',
+                    'created_by' => Auth::id(),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                foreach ([
+                    ['account_id' => (int) $destination->id, 'debit' => $baseAmount, 'credit' => 0],
+                    ['account_id' => (int) $source->id, 'debit' => 0, 'credit' => $baseAmount],
+                ] as $line) {
+                    DB::table('journal_lines')->insert($line + [
+                        'tenant_id' => $tenantId,
+                        'entry_id' => $entryId,
+                        'currency_id' => $sourceCurrencyId,
+                        'currency_amount' => (float) $amount,
+                        'exchange_rate' => $rate,
+                    ]);
+                }
+                $created = true;
+
+                return DB::table('journal_entries')
+                    ->where('tenant_id', $tenantId)
+                    ->where('id', $entryId)
+                    ->first();
+            });
+        } catch (\Illuminate\Database\QueryException $exception) {
+            if (! in_array((string) $exception->getCode(), ['23000', '23505'], true)) {
+                throw $exception;
+            }
+            $entry = DB::table('journal_entries')
+                ->where('tenant_id', $tenantId)
+                ->where('movement_no', $movementNo)
+                ->first();
+            if (! $entry) {
+                throw $exception;
+            }
+            $this->assertCashTransferReplayMatches($entry, $data, $tenantId, $amount, $description);
+        }
+
+        if ($created) {
+            $this->audit(
+                Auth::user()->name,
+                'ترحيل تحويل نقدي',
+                'رقم الحركة '.$movementNo,
+            );
+        }
+
+        return response()->json(
+            ['ok' => true, 'id' => (int) $entry->id, 'movement_no' => $movementNo],
+            $created ? 201 : 200,
+        );
+    }
+
+    private function assertCashTransferSourceBalance(
+        object $source,
+        int $tenantId,
+        int $currencyId,
+        int $egpCurrencyId,
+        string $amount,
+    ): void {
+        $movementExpression = 'CASE'
+            .' WHEN jl.currency_id IS NULL AND jl.currency_amount IS NULL AND ? = ? THEN jl.debit - jl.credit'
+            .' WHEN jl.currency_amount IS NOT NULL AND jl.currency_id = ?'
+            .' THEN CASE WHEN jl.debit > 0 THEN jl.currency_amount ELSE -jl.currency_amount END'
+            .' ELSE 0 END';
+        $invalidCurrencyLine = '(jl.currency_id IS NULL AND jl.currency_amount IS NOT NULL)'
+            .' OR (jl.currency_id IS NULL AND jl.currency_amount IS NULL AND ? <> ?)'
+            .' OR (jl.currency_id IS NOT NULL AND (jl.currency_amount IS NULL OR jl.currency_id <> ?))'
+            .' OR jl.tenant_id <> ? OR jl.debit < 0 OR jl.credit < 0'
+            .' OR jl.currency_amount < 0 OR (jl.debit > 0 AND jl.credit > 0)';
+
+        $balance = DB::table('journal_lines as jl')
+            ->join('journal_entries as je', 'je.id', '=', 'jl.entry_id')
+            ->where('jl.account_id', $source->id)
+            ->where('je.tenant_id', $tenantId)
+            ->where('je.status', 'posted')
+            ->selectRaw(
+                'COALESCE(SUM('.$movementExpression.'), 0) AS movement',
+                [$currencyId, $egpCurrencyId, $currencyId],
+            )
+            ->selectRaw(
+                "COALESCE(SUM(CASE WHEN {$invalidCurrencyLine} THEN 1 ELSE 0 END), 0) AS invalid_lines",
+                [$currencyId, $egpCurrencyId, $currencyId, $tenantId],
+            )
+            ->first();
+
+        if ((int) $balance->invalid_lines > 0) {
+            throw ValidationException::withMessages([
+                'amount' => 'The source account has inconsistent posted movements; review them before transferring.',
+            ]);
+        }
+        $availableCents = $this->signedCashTransferAmountToCents($source->opening_balance)
+            + $this->signedCashTransferAmountToCents($balance->movement);
+        $amountCents = $this->signedCashTransferAmountToCents($amount);
+        if ($amountCents > $availableCents) {
+            throw ValidationException::withMessages([
+                'amount' => 'The transfer amount exceeds the source account balance.',
+            ]);
+        }
+    }
+
+    private function signedCashTransferAmountToCents(mixed $amount): int
+    {
+        $value = trim((string) $amount);
+        $negative = str_starts_with($value, '-');
+        $magnitude = $negative ? substr($value, 1) : $value;
+        if (! preg_match('/^(\d{1,15})(?:\.(\d{1,2}))?$/D', $magnitude, $matches)) {
+            throw ValidationException::withMessages([
+                'amount' => 'The source account balance contains an invalid amount.',
+            ]);
+        }
+
+        $cents = ((int) $matches[1] * 100) + (int) str_pad($matches[2] ?? '', 2, '0');
+
+        return $negative ? -$cents : $cents;
+    }
+
+    private function assertCashTransferReplayMatches(
+        object $entry,
+        array $data,
+        int $tenantId,
+        string $amount,
+        ?string $description,
+    ): void {
+        $sameHeader = (string) $entry->entry_date === (string) $data['date']
+            && (string) $entry->region === (string) $data['region']
+            && ($entry->description === null ? null : (string) $entry->description) === $description;
+        $lines = DB::table('journal_lines')
+            ->where('tenant_id', $tenantId)
+            ->where('entry_id', $entry->id)
+            ->orderBy('id')
+            ->get();
+        $source = $lines->firstWhere('account_id', (int) $data['source_account_id']);
+        $destination = $lines->firstWhere('account_id', (int) $data['destination_account_id']);
+        $sameLines = $lines->count() === 2
+            && $source
+            && $destination
+            && (float) $source->debit === 0.0
+            && number_format((float) $source->credit, 2, '.', '') === number_format((float) $destination->debit, 2, '.', '')
+            && (float) $destination->credit === 0.0
+            && number_format((float) $source->currency_amount, 2, '.', '') === $amount
+            && number_format((float) $destination->currency_amount, 2, '.', '') === $amount
+            && (int) $source->currency_id === (int) $destination->currency_id
+            && number_format((float) $source->exchange_rate, 6, '.', '') === number_format((float) $destination->exchange_rate, 6, '.', '');
+
+        if (! $sameHeader || ! $sameLines || $entry->status !== 'posted') {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'This idempotency key was already used for a different transfer payload.',
+            ]);
+        }
     }
 
     public function createJournal(Request $request): JsonResponse

@@ -11,9 +11,11 @@ use App\Models\operations;
 use App\Models\Ticket;
 use App\Services\BookingLifecycleService;
 use App\Services\BookingNotificationDispatcher;
+use App\Services\SplitCurrencyPaymentAccountingService;
 use App\Services\StaffRegionAccess;
 use App\Notifications\CustomerTicketNotification;
 use App\Support\TenantDatabase;
+use App\Support\SystemPermissions;
 use App\Support\TicketMailTransportGuard;
 use BaconQrCode\Renderer\Image\Svg;
 use BaconQrCode\Writer;
@@ -28,6 +30,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class StaffOperations extends Controller
 {
@@ -154,10 +157,25 @@ class StaffOperations extends Controller
             ->where('tenant_id', $operation->tenant_id)
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
+        $currencies = currency()->allForTenant()
+            ->map(fn (Currencies $currency): array => [
+                'id' => (int) $currency->id,
+                'name' => (string) $currency->name,
+                'code' => (string) $currency->code,
+                'symbol' => (string) $currency->symbol,
+                'exchange_rate' => (float) $currency->exchange_rate,
+            ])
+            ->values();
 
         return view('staff.Operations.createOperations', [
             'operation' => $operation,
             'customersList' => $customersList,
+            'paymentMethods' => [
+                ['value' => 'cash', 'label' => __('نقدًا')],
+                ['value' => 'visa', 'label' => __('بطاقة بنكية')],
+                ['value' => 'ewallet', 'label' => __('محفظة إلكترونية')],
+            ],
+            'currencies' => $currencies,
         ]);
     }
 
@@ -299,8 +317,28 @@ class StaffOperations extends Controller
         BookingLifecycleService $lifecycle,
         BookingNotificationDispatcher $notifications,
         TicketMailTransportGuard $ticketMailTransportGuard,
+        ?SplitCurrencyPaymentAccountingService $paymentAccounting = null,
     ) {
+        $paymentAccounting = $paymentAccounting ?: app(SplitCurrencyPaymentAccountingService::class);
         try {
+            $withoutTransfer = in_array(
+                strtolower((string) $request->input('without_transfer', '0')),
+                ['1', 'true', 'on', 'yes'],
+                true,
+            );
+            $request->merge([
+                'method_payment' => $request->filled('method_payment')
+                    ? $request->input('method_payment')
+                    : 'credit',
+                'paid' => $request->filled('paid') ? $request->input('paid') : 0,
+            ]);
+            if ($withoutTransfer) {
+                $request->merge([
+                    'pick_time' => null,
+                    'method_payment' => 'credit',
+                    'paid' => 0,
+                ]);
+            }
 
             /*
             |--------------------------------------------------------------------------
@@ -329,7 +367,9 @@ class StaffOperations extends Controller
 
                 'hotel_id' => ['nullable', 'integer', 'tenant_exists:trips_hotels,id'],
                 'hotel_name' => ['required', 'string', 'max:255'],
-                'pick_time' => ['nullable', 'date_format:H:i'],
+                'pick_time' => $withoutTransfer
+                    ? ['exclude']
+                    : ['nullable', 'date_format:H:i'],
                 'without_transfer' => ['nullable', 'boolean'],
 
                 'currency_id' => [
@@ -343,7 +383,7 @@ class StaffOperations extends Controller
                 'rate_tax' => ['required', 'numeric', 'min:0'],
 
                 'method_payment' => [
-                    'required',
+                    'sometimes',
                     'in:cash,credit',
                 ],
 
@@ -352,7 +392,23 @@ class StaffOperations extends Controller
                     'numeric',
                     'min:0',
                 ],
+                'tenders' => ['sometimes', 'array', 'min:1', 'max:20'],
+                'tenders.*.payment_method' => ['required_with:tenders', 'string', Rule::in(['cash', 'visa', 'ewallet'])],
+                'tenders.*.currency_id' => ['required_with:tenders', 'integer', Rule::exists('currencies', 'id')->where('is_active', true)],
+                'tenders.*.amount' => ['required_with:tenders', 'numeric', 'gt:0', 'max:999999999'],
             ]);
+            $validated['method_payment'] = $withoutTransfer
+                ? 'credit'
+                : ($validated['method_payment'] ?? 'credit');
+            $validated['paid'] = $withoutTransfer
+                ? 0
+                : (float) ($validated['paid'] ?? 0);
+            $validated['without_transfer'] = $withoutTransfer;
+            if (! empty($validated['tenders']) && (float) ($validated['paid'] ?? 0) > 0) {
+                throw ValidationException::withMessages([
+                    'paid' => 'Use either the legacy paid field or tender rows, not both.',
+                ]);
+            }
 
             /*
             |--------------------------------------------------------------------------
@@ -360,7 +416,7 @@ class StaffOperations extends Controller
             |--------------------------------------------------------------------------
             */
 
-            $result = DB::transaction(function () use ($validated, $lifecycle) {
+            $result = DB::transaction(function () use ($validated, $lifecycle, $paymentAccounting) {
 
                 /*
                 |--------------------------------------------------------------------------
@@ -376,12 +432,11 @@ class StaffOperations extends Controller
                     ? (int) $validated['hotel_id']
                     : null;
                 $customHotelName = trim((string) ($validated['hotel_name'] ?? ''));
-                $withoutTransfer = (bool) ($validated['without_transfer'] ?? false);
                 $staff = Auth::guard('staff')->user();
                 $hasCustomHotelName = Schema::hasColumn('operations', 'custom_hotel_name');
                 $hasWithoutTransfer = Schema::hasColumn('operations', 'without_transfer');
 
-                if ($withoutTransfer && ! $hasWithoutTransfer) {
+                if ($validated['without_transfer'] && ! $hasWithoutTransfer) {
                     throw ValidationException::withMessages([
                         'without_transfer' => 'يرجى تطبيق تحديث قاعدة البيانات قبل استخدام خيار بدون ترانسفير.',
                     ]);
@@ -406,7 +461,7 @@ class StaffOperations extends Controller
                         ]);
                     }
 
-                    if (! $withoutTransfer && empty($validated['pick_time'])) {
+                    if (! $validated['without_transfer'] && empty($validated['pick_time'])) {
                         throw ValidationException::withMessages([
                             'pick_time' => 'يرجى تحديد وقت الالتقاط للفندق المكتوب يدويًا.',
                         ]);
@@ -553,11 +608,18 @@ class StaffOperations extends Controller
                 |--------------------------------------------------------------------------
                 */
 
+                $calculatedPrice = round(
+                    ($priceAdult * (int) $validated['adults'])
+                    + ($priceChild * (int) $validated['children'])
+                    + ($priceInfant * (int) $validated['info']),
+                    2,
+                );
+                $discount = round((float) $validated['discount'], 2);
                 $subtotal = max(
                     0,
-                    (float) $validated['price']
+                    $calculatedPrice
                     + $extraAmount
-                    - (float) $validated['discount']
+                    - $discount
                 );
 
                 /*
@@ -595,9 +657,15 @@ class StaffOperations extends Controller
                 |--------------------------------------------------------------------------
                 */
 
-                $paid = $validated['method_payment'] === 'cash'
-                    ? (float) ($validated['paid'] ?? 0)
-                    : 0;
+                $initialTenders = $validated['tenders'] ?? [];
+                if ($initialTenders === [] && $validated['method_payment'] === 'cash' && (float) ($validated['paid'] ?? 0) > 0) {
+                    $initialTenders[] = [
+                        'payment_method' => 'cash',
+                        'currency_id' => (int) $validated['currency_id'],
+                        'amount' => (float) $validated['paid'],
+                    ];
+                }
+                $paid = 0.0;
 
                 /*
                 |--------------------------------------------------------------------------
@@ -611,7 +679,7 @@ class StaffOperations extends Controller
                         : null;
                 }
                 if ($hasWithoutTransfer) {
-                    $operation->without_transfer = $withoutTransfer;
+                    $operation->without_transfer = $validated['without_transfer'];
                 }
 
                 $operation->update([
@@ -630,7 +698,7 @@ class StaffOperations extends Controller
 
                     'id_currency' => $validated['currency_id'],
 
-                    'time_pickup' => $withoutTransfer ? null : ($validated['pick_time'] ?? null),
+                    'time_pickup' => $validated['without_transfer'] ? null : ($validated['pick_time'] ?? null),
 
                     /*
                     |--------------------------------------------------------------------------
@@ -705,6 +773,11 @@ class StaffOperations extends Controller
                             ),
                 ]);
                 $operation->refresh();
+                if ($initialTenders !== []) {
+                    $paymentAccounting->collectStaffBatch($operation, $initialTenders, (string) Str::uuid());
+                    $operation->refresh();
+                    $paid = (float) $operation->amount_paid;
+                }
                 $operation = $lifecycle->transition(
                     (int) $operation->id,
                     (int) $operation->tenant_id,
@@ -866,9 +939,21 @@ class StaffOperations extends Controller
             |--------------------------------------------------------------------------
             */
 
-            $message = app()->environment('local')
-                ? $e->getMessage()
-                : 'حدث خطأ أثناء حفظ الحجز، برجاء المحاولة مرة أخرى.';
+            $paymentSetupMessages = [
+                'Split-currency payment accounting is not installed. Apply the approved additive schema migration first.'
+                    => 'لم يكتمل حفظ الحجز أو تسجيل الدفعة؛ تحديث محاسبة العملات غير مثبت. يرجى إبلاغ مسؤول النظام لتثبيت التحديث وإعداد الحسابات، ثم إعادة المحاولة.',
+                'Atomic payment batches are not installed.'
+                    => 'لم يكتمل حفظ الحجز أو تسجيل الدفعة؛ مكوّن تسجيل الدفعات غير مثبت. يرجى إبلاغ مسؤول النظام لاستكمال إعداد المحاسبة، ثم إعادة المحاولة.',
+                'Payment accounting accounts are not configured for this tenant.'
+                    => 'لم يكتمل حفظ الحجز أو تسجيل الدفعة؛ إعداد حسابات الدفع غير مكتمل. يرجى من مسؤول النظام فتح «إعداد طرق الدفع» وربط طريقة الدفع والعملة بالحساب المناسب وإكمال الحسابات الأساسية، ثم إعادة المحاولة.',
+            ];
+            $paymentSetupMessage = $e instanceof HttpExceptionInterface
+                ? ($paymentSetupMessages[$e->getMessage()] ?? null)
+                : null;
+            $message = $paymentSetupMessage
+                ?? (app()->environment('local')
+                    ? $e->getMessage()
+                    : 'حدث خطأ أثناء حفظ الحجز، برجاء المحاولة مرة أخرى.');
 
             return redirect()
                 ->back()
@@ -892,24 +977,86 @@ class StaffOperations extends Controller
     {
         $this->authorizeStaffTicket($ticket);
         $ticket->loadMissing(['operation.currency', 'operation.tripHotel.hotel']);
-        $linkUrl = route('operation.ticket', $ticket->token);
-        $render = new Svg;
-        $render->setWidth(200);
-        $render->setHeight(200);
-        $qrCode = base64_encode((new Writer($render))->writeString($linkUrl));
-        $company = Companies::query()->find($ticket->operation?->id_company);
-        $companyName = $company?->name ?: 'ReefOS';
+        $pdf = $this->ticketsPdf([$ticket]);
+
+        return $pdf->download(($ticket->operation?->booking_id ?: $ticket->ticket_code).'.pdf');
+    }
+
+    public function printSelectedBookingTickets(Request $request)
+    {
+        $staff = Auth::guard('staff')->user();
+        abort_unless($staff && SystemPermissions::allows($staff, 'tickets', 'view'), 403);
+
+        $validated = $request->validate([
+            'ticket_ids' => ['required', 'array', 'min:1', 'max:60'],
+            'ticket_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
+        ]);
+        $operationIds = array_map('intval', $validated['ticket_ids']);
+        $accessibleOperationIds = StaffRegionAccess::operationQuery($staff)
+            ->whereIn('operations.id', $operationIds)
+            ->select('operations.id');
+        $tickets = Ticket::query()
+            ->with(['operation.currency', 'operation.tripHotel.hotel'])
+            ->whereIn('operation_id', $accessibleOperationIds)
+            ->whereIn('operation_id', $operationIds)
+            ->get()
+            ->keyBy('operation_id');
+
+        if ($tickets->count() !== count($operationIds)) {
+            throw ValidationException::withMessages([
+                'ticket_ids' => 'Select only bookings in your assigned regions that have tickets.',
+            ]);
+        }
+
+        $orderedTickets = collect($operationIds)
+            ->map(fn (int $operationId): Ticket => $tickets->get($operationId))
+            ->all();
+
+        return $this->ticketsPdf($orderedTickets)->stream('staff-booking-tickets.pdf');
+    }
+
+    /**
+     * @param  array<int, Ticket>  $tickets
+     */
+    private function ticketsPdf(array $tickets)
+    {
+        $companyIds = collect($tickets)
+            ->map(fn (Ticket $ticket) => $ticket->operation?->id_company)
+            ->filter()
+            ->unique()
+            ->values();
+        $companies = Companies::query()
+            ->whereIn('id', $companyIds)
+            ->get()
+            ->keyBy('id');
         $logoPath = public_path('images/reefos-logo.png');
+        if (! is_file($logoPath)) {
+            $logoPath = base_path('public_html/images/reefos-logo.png');
+        }
         $companyLogo = is_file($logoPath)
             ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath))
             : null;
+        $ticketCards = collect($tickets)
+            ->map(function (Ticket $ticket) use ($companies, $companyLogo): array {
+                $render = new Svg;
+                $render->setWidth(200);
+                $render->setHeight(200);
+                $qrCode = base64_encode((new Writer($render))->writeString(
+                    route('operation.ticket', $ticket->token)
+                ));
+                $company = $companies->get($ticket->operation?->id_company);
 
-        $pdf = Pdf::loadView(
-            'staff.Operations.ticket-pdf',
-            compact('qrCode', 'ticket', 'companyName', 'companyLogo')
-        )->setPaper('A4', 'portrait');
+                return [
+                    'ticket' => $ticket,
+                    'qrCode' => $qrCode,
+                    'companyName' => $company?->name ?: 'ReefOS',
+                    'companyLogo' => $companyLogo,
+                ];
+            })
+            ->all();
 
-        return $pdf->download(($ticket->operation?->booking_id ?: $ticket->ticket_code).'.pdf');
+        return Pdf::loadView('staff.Operations.ticket-pdf', compact('ticketCards'))
+            ->setPaper('A4', 'portrait');
     }
 
     private function authorizeStaffTicket(Ticket $ticket): void

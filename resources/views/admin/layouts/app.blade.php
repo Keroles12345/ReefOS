@@ -49,11 +49,15 @@
       </details>
 
       <details class="nav-category">
-        <summary class="nav-category-title">{{ __('المحاسبة والتقارير') }}</summary>
+        <summary class="nav-category-title">{{ __('المحاسبة') }}</summary>
         <div class="nav-category-links">
           @systemPermission('accounts', 'view')
           <a href="/accounts" class="{{ request()->getPathInfo() === '/accounts' ? 'active' : '' }}"><span class="ic">📚</span>{{ __('دليل الحسابات') }}</a>
+          <a href="{{ route('accounting.cash') }}" class="{{ request()->routeIs('accounting.cash') ? 'active' : '' }}"><span class="ic">💵</span>{{ __('النقدية') }}</a>
           <a href="/accounts/tree" class="{{ request()->getPathInfo() === '/accounts/tree' ? 'active' : '' }}"><span class="ic">🌳</span>{{ __('شجرة الحسابات') }}</a>
+          @endsystemPermission
+          @systemPermission('payment_methods', 'view')
+          <a href="{{ route('accounting.payment-methods') }}" class="{{ request()->routeIs('accounting.payment-methods') ? 'active' : '' }}"><span class="ic">⚙️</span>{{ __('إعداد طرق الدفع') }}</a>
           @endsystemPermission
           @systemPermission('inventory', 'view')
           <a href="{{ route('inventory.index') }}" class="{{ request()->is('inventory*') ? 'active' : '' }}"><span class="ic">📦</span>{{ __('المخزون') }}</a>
@@ -61,6 +65,17 @@
           @systemPermission('journal', 'view')
           <a href="/journal" class="{{ request()->getPathInfo() === '/journal' ? 'active' : '' }}"><span class="ic">📒</span>{{ __('دفتر اليومية') }}</a>
           @endsystemPermission
+          @if(in_array($user->role, ['admin', 'accountant'], true))
+          @systemPermission('employee_custody', 'view')
+            <a href="{{ route('employee-custody.index') }}" class="{{ request()->is('employee-custody') ? 'active' : '' }}"><span class="ic">💼</span>{{ __('عهد الموظفين') }}</a>
+          @endsystemPermission
+          @endif
+        </div>
+      </details>
+
+      <details class="nav-category">
+        <summary class="nav-category-title">{{ __('التقارير المالية') }}</summary>
+        <div class="nav-category-links">
           @systemPermission('reports', 'view')
           <a href="/ledger" class="{{ request()->getPathInfo() === '/ledger' ? 'active' : '' }}"><span class="ic">📖</span>{{ __('الأستاذ العام') }}</a>
           <a href="/trial-balance" class="{{ request()->getPathInfo() === '/trial-balance' ? 'active' : '' }}"><span class="ic">⚖️</span>{{ __('ميزان المراجعة') }}</a>
@@ -69,6 +84,17 @@
           <a href="/balance-sheet" class="{{ request()->getPathInfo() === '/balance-sheet' ? 'active' : '' }}"><span class="ic">🏦</span>{{ __('المركز المالي') }}</a>
           <a href="/cash-flow" class="{{ request()->getPathInfo() === '/cash-flow' ? 'active' : '' }}"><span class="ic">💵</span>{{ __('التدفقات النقدية') }}</a>
           @endsystemPermission
+        </div>
+      </details>
+
+      <details class="nav-category">
+        <summary class="nav-category-title">{{ __('الموردون') }}</summary>
+        <div class="nav-category-links">
+          @if($user->role === 'admin')
+          @systemPermission('suppliers', 'view')
+          <a href="{{ route('accounting.suppliers') }}" class="{{ request()->is('operation-resources/suppliers') ? 'active' : '' }}"><span class="ic">📦</span>{{ __('إدارة الموردين') }}</a>
+          @endsystemPermission
+          @endif
           @systemPermission('supplier_balances', 'view')
             <a href="{{ url('/operation-resources/suppliers/balances') }}" class="{{ request()->is('operation-resources/suppliers/balances*') ? 'active' : '' }}"><span class="ic">📊</span>{{ __('كشف أرصدة الموردين') }}</a>
           @endsystemPermission
@@ -83,27 +109,13 @@
             <a href="{{ route('accounting.suppliers.booking-statements') }}" class="{{ request()->routeIs('accounting.suppliers.booking-statements') ? 'active' : '' }}"><span class="ic">🧾</span>{{ __('كشف أرصدة حجوزات الموردين') }}</a>
           @endsystemPermission
           @endif
-          @systemPermission('boat_revenues', 'view')
-          <a href="{{ route('boat-revenues.index') }}" class="{{ request()->is('boat-revenues') ? 'active' : '' }}"><span class="ic">⛵</span>{{ __('إيرادات المراكب') }}</a>
-          @endsystemPermission
-          @systemPermission('vehicle_revenues', 'view')
-          <a href="{{ route('vehicle-revenues.index') }}" class="{{ request()->is('vehicle-revenues') ? 'active' : '' }}"><span class="ic">🚐</span>{{ __('إيرادات السيارات والأتوبيسات') }}</a>
-          @endsystemPermission
-          @if(in_array($user->role, ['admin', 'accountant'], true))
-          @systemPermission('employee_custody', 'view')
-            <a href="{{ route('employee-custody.index') }}" class="{{ request()->is('employee-custody') ? 'active' : '' }}"><span class="ic">💼</span>{{ __('عهد الموظفين') }}</a>
-          @endsystemPermission
-          @endif
         </div>
       </details>
 
       @if($user->role === 'admin')
         <details class="nav-category">
-          <summary class="nav-category-title">{{ __('إدارة الموارد') }}</summary>
+          <summary class="nav-category-title">{{ __('الشركات') }}</summary>
           <div class="nav-category-links">
-            @systemPermission('suppliers', 'view')
-            <a href="{{ route('accounting.suppliers') }}" class="{{ request()->is('operation-resources/suppliers') ? 'active' : '' }}"><span class="ic">📦</span>{{ __('الموردون') }}</a>
-            @endsystemPermission
             @systemPermission('companies', 'view')
             <a href="{{ route('accounting.companies') }}" class="{{ request()->is('operation-resources/companies') ? 'active' : '' }}"><span class="ic">🏢</span>{{ __('الشركات') }}</a>
             <a href="{{ route('accounting.company-statements') }}" class="{{ request()->routeIs('accounting.company-statements') ? 'active' : '' }}"><span class="ic">🧾</span>{{ __('كشف أرصدة حجوزات الشركات') }}</a>
@@ -111,6 +123,12 @@
             @systemPermission('company_prices', 'view')
             <a href="{{ route('accounting.company-prices') }}" class="{{ request()->is('operation-resources/company-prices') ? 'active' : '' }}"><span class="ic">💰</span>{{ __('أسعار الشركات') }}</a>
             @endsystemPermission
+          </div>
+        </details>
+
+        <details class="nav-category">
+          <summary class="nav-category-title">{{ __('موارد التشغيل') }}</summary>
+          <div class="nav-category-links">
             @systemPermission('currency_rates', 'view')
             <a href="{{ route('accounting.currency-rates') }}" class="{{ request()->is('operation-resources/currency-rates') ? 'active' : '' }}"><span class="ic">💱</span>{{ __('أسعار صرف العملات') }}</a>
             @endsystemPermission
@@ -144,6 +162,21 @@
             @endsystemPermission
           </div>
         </details>
+      @endif
+
+      <details class="nav-category">
+        <summary class="nav-category-title">{{ __('إيرادات التشغيل') }}</summary>
+        <div class="nav-category-links">
+          @systemPermission('boat_revenues', 'view')
+          <a href="{{ route('boat-revenues.index') }}" class="{{ request()->is('boat-revenues') ? 'active' : '' }}"><span class="ic">⛵</span>{{ __('إيرادات المراكب') }}</a>
+          @endsystemPermission
+          @systemPermission('vehicle_revenues', 'view')
+          <a href="{{ route('vehicle-revenues.index') }}" class="{{ request()->is('vehicle-revenues') ? 'active' : '' }}"><span class="ic">🚐</span>{{ __('إيرادات السيارات والأتوبيسات') }}</a>
+          @endsystemPermission
+        </div>
+      </details>
+
+      @if($user->role === 'admin')
         <details class="nav-category">
           <summary class="nav-category-title">{{ __('إدارة النظام') }}</summary>
           <div class="nav-category-links">

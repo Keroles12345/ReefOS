@@ -13,6 +13,7 @@ use App\Services\BookingNotificationDispatcher;
 use App\Services\EmployeeCustodyService;
 use App\Services\OperationRevenueAccountService;
 use App\Services\OperationSupplierCostService;
+use App\Services\SplitCurrencyPaymentAccountingService;
 use App\Services\StaffRegionAccess;
 use App\Support\TenantContext;
 use App\Support\TenantDatabase;
@@ -51,9 +52,10 @@ class OperationAssignmentController extends Controller
             ->when($request->filled('type'), fn ($q) => $q->where('operation_assignments.type', $request->input('type')))
             ->when(
                 Schema::hasColumn('operations', 'without_transfer'),
-                fn ($q) => $q->where(function ($q) {
-                    $q->where('operation_assignments.type', '!=', 'vehicle')
-                        ->orWhereHas('operation', fn ($operationQuery) => $operationQuery->where('without_transfer', false));
+                fn ($q) => $q->where(function ($transferQuery) {
+                    $transferQuery->where('operation_assignments.type', '!=', 'vehicle')
+                        ->orWhereNull('operations.without_transfer')
+                        ->orWhere('operations.without_transfer', false);
                 }),
             )
             ->when($request->filled('search'), fn ($q) => $q->where('operations.booking_id', 'like', '%'.$request->input('search').'%'))
@@ -129,7 +131,9 @@ class OperationAssignmentController extends Controller
         OperationRevenueAccountService $revenueAccounts,
         EmployeeCustodyService $custodyAccounts,
         ?OperationSupplierCostService $supplierCosts = null,
+        ?SplitCurrencyPaymentAccountingService $paymentAccounting = null,
     ) {
+        $paymentAccounting = $paymentAccounting ?: app(SplitCurrencyPaymentAccountingService::class);
         $data = $request->validate([
             'operation_ids' => ['required', 'array', 'min:1', 'max:100'],
             'operation_ids.*' => ['required', 'integer', 'distinct', 'tenant_exists:operations,id'],
@@ -138,7 +142,7 @@ class OperationAssignmentController extends Controller
             'collected_amounts.*' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
         ]);
 
-        $summary = DB::transaction(function () use ($data, $revenueAccounts, $custodyAccounts, $supplierCosts): array {
+        $summary = DB::transaction(function () use ($data, $revenueAccounts, $custodyAccounts, $paymentAccounting, $supplierCosts): array {
             $region = TenantDatabase::table('regions')->where('name', $data['region'])->where('is_active', true)->first();
             if (! $region) {
                 throw ValidationException::withMessages(['region' => 'المنطقة المحددة غير مفعّلة. اختر منطقة مفعّلة.']);
@@ -185,13 +189,17 @@ class OperationAssignmentController extends Controller
                 ]);
             }
 
-            $cashAccountId = $custodyAccounts->cashAccountId();
             $receivablesAccountId = $this->accountId('1201', 'العملاء (المدينون)', 'أصول');
-            $posted = ['internal' => 0, 'external' => 0];
+            $paymentSchemaReady = $paymentAccounting->isAccountingSchemaReady();
+            $cashAccountId = null;
+            if (! $paymentSchemaReady && $operations->contains(fn (operations $operation): bool => (float) $operation->amount_paid > 0)) {
+                $cashAccountId = $custodyAccounts->cashAccountId();
+            }
             $employees = TenantDatabase::table('users')
                 ->whereIn('id', $operations->pluck('by_created')->filter()->unique())
                 ->get(['id', 'name', 'role'])
                 ->keyBy('id');
+            $posted = ['internal' => 0, 'external' => 0];
 
             foreach ($operations as $operation) {
                 if ($operation->status !== 'complete') {
@@ -262,43 +270,62 @@ class OperationAssignmentController extends Controller
                     ? $boats
                     : $uniqueResources->where('resource_type', 'vehicle')->values();
                 $isExternal = $resources->contains(fn ($resource) => $resource->ownership_type === 'external');
+                if ($isExternal) {
+                    ($supplierCosts ?? app(OperationSupplierCostService::class))->assertSchemaReady();
+                }
 
-                $operationTotal = (float) $operation->amount_total;
-                $paidRatio = $operationTotal > 0
-                    ? min(max((float) $operation->amount_paid / $operationTotal, 0), 1)
-                    : 0;
-                $existingPaidAmount = round($amount * $paidRatio, 2);
                 $collectedAmount = round((float) data_get($data, 'collected_amounts.'.$operation->id, 0), 2);
-                $remainingBeforeCollection = round($amount - $existingPaidAmount, 2);
+                $operationRatio = (float) $operation->amount_total > 0
+                    ? (float) $operation->totalamount / (float) $operation->amount_total
+                    : 0;
+                if ($operationRatio <= 0) {
+                    throw ValidationException::withMessages([
+                        'operation_ids' => "العملية {$operation->booking_id} تفتقر إلى نسبة تحويل صالحة.",
+                    ]);
+                }
+                $remainingBeforeCollection = round(
+                    max(0, (float) $operation->amount_total - (float) $operation->amount_paid) * $operationRatio,
+                    2,
+                );
                 if ($collectedAmount > $remainingBeforeCollection + 0.001) {
                     throw ValidationException::withMessages([
                         'collected_amounts' => "المبلغ المحصّل للعملية {$operation->booking_id} أكبر من المتبقي.",
                     ]);
                 }
-                $paidAmount = round($existingPaidAmount + $collectedAmount, 2);
-                $receivableAmount = round($amount - $paidAmount, 2);
-                $paidAccountId = $cashAccountId;
-                $employee = $employees->get($operation->by_created);
-                $isEgpCompanyBooking = false;
-                if ($operation->id_company && $operation->id_currency) {
-                    $isEgpCompanyBooking = DB::table('currencies')
-                        ->where('id', $operation->id_currency)
-                        ->where('code', 'EGP')
-                        ->exists()
-                        && TenantDatabase::table('companies')
-                            ->where('id', $operation->id_company)
-                            ->exists();
-                }
-                if ($paidAmount > 0 && $isEgpCompanyBooking) {
-                    if (! $employee) {
-                        throw ValidationException::withMessages([
-                            'operation_ids' => "تعذر تحديد المستخدم الذي أنشأ الحجز {$operation->booking_id} لتسجيل عهدة التحصيل.",
-                        ]);
+                if ($collectedAmount > 0) {
+                    $egpId = (int) DB::table('currencies')->where('code', 'EGP')->value('id');
+                    if ($egpId <= 0) {
+                        throw ValidationException::withMessages(['collected_amounts' => 'EGP currency is not configured.']);
                     }
-                    $paidAccountId = $custodyAccounts->employeeAccountId((int) $employee->id, $employee->name);
-                } elseif ($paidAmount > 0 && $this->shouldUseEmployeeCustody($isExternal, $employee?->role)) {
-                    $paidAccountId = $custodyAccounts->employeeAccountId((int) $employee->id, $employee->name);
+                    $paymentAccounting->collectStaffBatch($operation, [[
+                        'payment_method' => 'cash',
+                        'currency_id' => $egpId,
+                        'amount' => $collectedAmount,
+                    ]], (string) \Illuminate\Support\Str::uuid());
+                    $operation->refresh();
                 }
+                $legacyPaidAccountId = $cashAccountId;
+                if (! $paymentSchemaReady && (float) $operation->amount_paid > 0) {
+                    $employee = $employees->get($operation->by_created);
+                    $isEgpCompanyBooking = $operation->id_company && $operation->id_currency
+                        && DB::table('currencies')->where('id', $operation->id_currency)->where('code', 'EGP')->exists()
+                        && TenantDatabase::table('companies')->where('id', $operation->id_company)->exists();
+                    if ($isEgpCompanyBooking || $this->shouldUseEmployeeCustody($isExternal, $employee?->role)) {
+                        if (! $employee && $isEgpCompanyBooking) {
+                            throw ValidationException::withMessages([
+                                'operation_ids' => "تعذر تحديد المستخدم الذي أنشأ الحجز {$operation->booking_id} لتسجيل عهدة التحصيل.",
+                            ]);
+                        }
+                        if ($employee) {
+                            $legacyPaidAccountId = $custodyAccounts->employeeAccountId((int) $employee->id, $employee->name);
+                        }
+                    }
+                }
+                $debits = $paymentAccounting->revenueRecognitionDebits(
+                    $operation,
+                    $receivablesAccountId,
+                    $legacyPaidAccountId,
+                );
                 $revenueLines = [];
                 if ($resources->isEmpty()) {
                     $revenueLines[] = [
@@ -334,9 +361,6 @@ class OperationAssignmentController extends Controller
                 $now = now();
                 $resourceNames = $uniqueResources->pluck('resource_name')->implode('، ');
                 $description = 'إيراد عملية '.$operation->booking_id;
-                if ($paidAccountId !== $cashAccountId) {
-                    $description .= ' - تحصيل بعهدة '.$employee->name;
-                }
                 if ($resources->isEmpty()) {
                     $description .= ' - تشغيل داخلي';
                 } else {
@@ -356,11 +380,20 @@ class OperationAssignmentController extends Controller
                 ]);
 
                 $lines = [];
-                if ($paidAmount > 0) {
-                    $lines[] = ['tenant_id' => TenantContext::id(), 'entry_id' => $entryId, 'account_id' => $paidAccountId, 'debit' => $paidAmount, 'credit' => 0];
+                if ($debits['advance_amount'] > 0) {
+                    $lines[] = ['tenant_id' => TenantContext::id(), 'entry_id' => $entryId, 'account_id' => $debits['advance_account_id'], 'debit' => $debits['advance_amount'], 'credit' => 0];
                 }
-                if ($receivableAmount > 0) {
-                    $lines[] = ['tenant_id' => TenantContext::id(), 'entry_id' => $entryId, 'account_id' => $receivablesAccountId, 'debit' => $receivableAmount, 'credit' => 0];
+                if ($debits['receivables_amount'] > 0) {
+                    $lines[] = ['tenant_id' => TenantContext::id(), 'entry_id' => $entryId, 'account_id' => $debits['receivables_account_id'], 'debit' => $debits['receivables_amount'], 'credit' => 0];
+                }
+                if ($debits['fx_debit'] > 0 || $debits['fx_credit'] > 0) {
+                    $lines[] = [
+                        'tenant_id' => TenantContext::id(),
+                        'entry_id' => $entryId,
+                        'account_id' => $debits['fx_account_id'],
+                        'debit' => $debits['fx_debit'],
+                        'credit' => $debits['fx_credit'],
+                    ];
                 }
                 foreach ($revenueLines as $revenueLine) {
                     $lines[] = [
@@ -379,44 +412,6 @@ class OperationAssignmentController extends Controller
                         (int) $entryId,
                         (string) $region->name,
                     );
-                }
-                if ($collectedAmount > 0) {
-                    $collectedBaseAmount = $operationTotal > 0
-                        ? round($collectedAmount * $operationTotal / $amount, 2)
-                        : 0;
-                    $newPaidBaseAmount = round(min((float) $operation->amount_total, (float) $operation->amount_paid + $collectedBaseAmount), 2);
-                    $newRemainingBaseAmount = round(max(0, (float) $operation->amount_total - $newPaidBaseAmount), 2);
-                    $newPaymentStatus = $newRemainingBaseAmount <= 0.001 && $newPaidBaseAmount > 0
-                        ? 'paid'
-                        : ($newPaidBaseAmount > 0 ? 'partial' : 'pending');
-                    $operationUpdate = [
-                        'amount_paid' => $newPaidBaseAmount,
-                        'amount_remaining' => $newRemainingBaseAmount,
-                        'status_payment' => $newPaymentStatus,
-                    ];
-                    if ($newPaymentStatus === 'paid' && in_array((string) $operation->booking_status, ['pending', 'confirmed'], true)) {
-                        $operationUpdate['booking_status'] = 'paid';
-                    }
-                    operations::whereKey($operation->id)->update($operationUpdate);
-
-                    if (Schema::hasTable('payments')) {
-                        $currencyCode = $operation->id_currency
-                            ? DB::table('currencies')->where('id', $operation->id_currency)->value('code')
-                            : null;
-                        TenantDatabase::table('payments')->insert([
-                            'tenant_id' => TenantContext::id(),
-                            'operation_id' => $operation->id,
-                            'provider' => 'cash',
-                            'amount' => $collectedBaseAmount,
-                            'amount_refunded' => 0,
-                            'currency_code' => $currencyCode ?: 'EGP',
-                            'status' => 'succeeded',
-                            'transaction_reference' => 'OPS-COLLECTION-'.$operation->id.'-'.$entryId,
-                            'succeeded_at' => $now,
-                            'created_at' => $now,
-                            'updated_at' => $now,
-                        ]);
-                    }
                 }
                 $posted[$isExternal ? 'external' : 'internal']++;
                 TenantDatabase::table('audit_log')->insert([

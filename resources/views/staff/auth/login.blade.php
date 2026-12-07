@@ -1,18 +1,21 @@
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ app()->getLocale() }}" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'ltr' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/png" sizes="64x64" href="{{ asset('images/reefos-icon.png') }}">
 
-    <title>Staff sign in | ReefOS</title>
+    <title>دخول الموظفين | ReefOS</title>
 
 </head>
 
 <body class="auth-page">
 
 <div class="login-wrapper">
+    <div class="auth-language-switcher">
+        @include('shared.language-switcher')
+    </div>
 
     <!-- Left Side -->
     <div class="login-info">
@@ -24,17 +27,15 @@
         <div class="info-content">
 
             <span class="badge">
-                MARINAX STAFF WORKSPACE
+                مساحة عمل الموظفين
             </span>
 
             <h1>
-                Welcome<br>
-                Back.
+                مرحبًا بعودتك
             </h1>
 
             <p>
-                Access your workspace, manage your tasks,
-                and stay connected with your team from one secure place.
+                ادخل إلى مساحة عملك، وأدر مهامك، وتواصل مع فريقك من مكان آمن واحد.
             </p>
 
         </div>
@@ -43,17 +44,17 @@
 
             <div class="feature">
                 <div class="feature-icon">✓</div>
-                Secure dashboardaccess
+                وصول آمن إلى لوحة التحكم
             </div>
 
             <div class="feature">
                 <div class="feature-icon">✓</div>
-                Department-based workspace
+                مساحة عمل حسب الأقسام
             </div>
 
             <div class="feature">
                 <div class="feature-icon">✓</div>
-                Centralized management
+                إدارة مركزية
             </div>
 
         </div>
@@ -169,7 +170,7 @@
         }
 .password-toggle {
     position: absolute;
-    right: 15px;
+    inset-inline-end: 15px;
     top: 50%;
     transform: translateY(-50%);
 
@@ -259,7 +260,7 @@
 
         .input-icon {
             position: absolute;
-            left: 15px;
+            inset-inline-start: 15px;
             top: 50%;
             transform: translateY(-50%);
             color: #9ca3af;
@@ -399,10 +400,10 @@
         <div class="login-form">
 
             <div class="form-header">
-                <h2>Login</h2>
+                <h2>تسجيل الدخول</h2>
 
                 <p>
-                    Enter your credentials to access your dashboard.
+                    أدخل بياناتك للوصول إلى لوحة التحكم.
                 </p>
             </div>
 
@@ -422,7 +423,7 @@
                 <div class="form-group">
 
                     <label for="email">
-                        Email Address
+                        البريد الإلكتروني
                     </label>
 
                     <div class="input-wrapper">
@@ -436,7 +437,8 @@
                             type="email"
                             name="email"
                             class="form-input"
-                            placeholder="Enter your email"
+                            dir="ltr"
+                            placeholder="أدخل بريدك الإلكتروني"
                             value="{{ old('email') }}"
                             autocomplete="username"
                             required
@@ -455,7 +457,7 @@
 
                <div class="form-group">
     <label for="password">
-        Password
+        كلمة المرور
     </label>
 
     <div class="input-wrapper">
@@ -469,7 +471,8 @@
             type="password"
             name="password"
             class="form-input"
-            placeholder="Enter your password"
+            dir="ltr"
+            placeholder="أدخل كلمة المرور"
             autocomplete="current-password"
             required
         >
@@ -478,7 +481,7 @@
             type="button"
             id="togglePassword"
             class="password-toggle"
-            aria-label="Show password"
+            aria-label="إظهار كلمة المرور"
         >
             👁
         </button>
@@ -496,16 +499,16 @@
     <label class="remember-me">
         <input type="hidden" name="remember" value="0">
         <input type="checkbox" name="remember" value="1" {{ old('remember', true) ? 'checked' : '' }}>
-        Remember me
+        تذكرني
     </label>
 </div>
 
              <button type="submit" class="login-button" id="loginButton">
-    <span id="buttonText">Sign In</span>
+    <span id="buttonText">تسجيل الدخول</span>
 
     <span id="buttonLoader" class="button-loader" style="display: none;">
         <span class="spinner"></span>
-        Signing in...
+        جارٍ تسجيل الدخول...
     </span>
 </button>
 
@@ -513,7 +516,7 @@
 
 
             <div class="security-note">
-                🔒 Your account is protected by secure authentication.
+                🔒 حسابك محمي بنظام مصادقة آمن.
             </div>
 
         </div>
@@ -533,14 +536,14 @@
             password.type = 'text';
 
             this.style.textDecoration = 'line-through';
-            this.setAttribute('aria-label', 'Hide password');
+            this.setAttribute('aria-label', 'إخفاء كلمة المرور');
 
         } else {
 
             password.type = 'password';
 
             this.style.textDecoration = 'none';
-            this.setAttribute('aria-label', 'Show password');
+            this.setAttribute('aria-label', 'إظهار كلمة المرور');
         }
     });
 

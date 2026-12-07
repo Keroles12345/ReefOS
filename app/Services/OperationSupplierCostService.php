@@ -21,6 +21,11 @@ class OperationSupplierCostService
 
     public function __construct(private SupplierAccountingService $supplierAccounting) {}
 
+    public function assertSchemaReady(): void
+    {
+        $this->supplierAccounting->assertSchemaReady();
+    }
+
     /**
      * Post one supplier liability for each external resource assignment.
      *

@@ -367,6 +367,8 @@ class WebsiteController extends Controller
     {
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'gt:0'],
+            'payment_method' => ['sometimes', 'required', 'string', \Illuminate\Validation\Rule::in(['cash', 'visa', 'ewallet'])],
+            'currency_code' => ['sometimes', 'required', 'string', 'max:10', \Illuminate\Validation\Rule::exists('currencies', 'code')->where('is_active', true)],
         ]);
         Validator::make(
             ['idempotency_key' => $request->header('Idempotency-Key')],
@@ -379,6 +381,8 @@ class WebsiteController extends Controller
                 (float) $data['amount'],
                 $request->header('Idempotency-Key'),
                 $this->legacyApiCompanyId(),
+                $data['payment_method'] ?? null,
+                $data['currency_code'] ?? null,
             );
         } catch (PaymentProviderNotConfigured) {
             return response()->json(['message' => 'لا يوجد مزود دفع مهيأ لهذا النظام.'], 503);

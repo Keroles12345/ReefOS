@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\DailyOpsController;
+use App\Http\Controllers\OperationAssignmentController;
 use App\Models\User;
 use App\Services\OperationRevenueAccountService;
 use App\Support\TenantContext;
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use ReflectionMethod;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class DailyOpsSaveScopingTest extends TestCase
@@ -66,6 +69,8 @@ class DailyOpsSaveScopingTest extends TestCase
         });
         Schema::create('operations', function (Blueprint $table): void {
             $table->id();
+            $table->string('booking_id')->nullable();
+            $table->unsignedBigInteger('customer_id')->nullable();
             $table->unsignedBigInteger('id_trip');
             $table->unsignedBigInteger('trip_hotel_id')->nullable();
             $table->string('custom_hotel_name')->nullable();
@@ -75,6 +80,15 @@ class DailyOpsSaveScopingTest extends TestCase
             $table->boolean('without_transfer')->default(false);
             $table->string('status');
             $table->unsignedBigInteger('accounting_entry_id')->nullable();
+            $table->decimal('totalamount', 10, 2)->default(0);
+            $table->decimal('amount_total', 10, 2)->default(0);
+            $table->decimal('amount_paid', 10, 2)->default(0);
+            $table->decimal('amount_remaining', 10, 2)->default(0);
+            $table->timestamps();
+        });
+        Schema::create('customers', function (Blueprint $table): void {
+            $table->id();
+            $table->string('name');
             $table->timestamps();
         });
         Schema::create('boats', function (Blueprint $table): void {
@@ -135,6 +149,7 @@ class DailyOpsSaveScopingTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('boat_id');
             $table->unsignedBigInteger('driver_id');
+            $table->string('name')->nullable();
             $table->boolean('is_active')->default(true);
         });
         Schema::create('vehicle_drivers', function (Blueprint $table): void {
@@ -167,6 +182,7 @@ class DailyOpsSaveScopingTest extends TestCase
             'boats',
             'drives',
             'companies',
+            'customers',
             'suppliers',
             'operations',
             'trips_hotels',
@@ -333,7 +349,7 @@ class DailyOpsSaveScopingTest extends TestCase
         ]);
     }
 
-    public function test_vehicle_planner_hides_without_transfer_operations_and_both_planners_hide_posted_operations(): void
+    public function test_planners_hide_without_transfer_operations_and_posted_operations(): void
     {
         [, $regionId] = $this->createAssignedStaffRegion();
         $hotelId = DB::table('hotels')->insertGetId([
@@ -384,7 +400,7 @@ class DailyOpsSaveScopingTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-        DB::table('boats')->insert([
+        $boatId = DB::table('boats')->insertGetId([
             'name' => 'Regional boat',
             'region_id' => $regionId,
             'is_active' => true,
@@ -395,6 +411,14 @@ class DailyOpsSaveScopingTest extends TestCase
             'name' => 'Regional vehicle',
             'region_id' => $regionId,
             'status' => 'active',
+        ]);
+        DB::table('operation_assignments')->insert([
+            'operation_id' => $withoutTransferOperationId,
+            'type' => 'boat',
+            'resource_id' => $boatId,
+            'assign_date' => $date,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
         DB::table('operation_assignments')->insert([
             'operation_id' => $withoutTransferOperationId,
@@ -426,27 +450,135 @@ class DailyOpsSaveScopingTest extends TestCase
         $combinedResponse = app(DailyOpsController::class)->index(
             Request::create('/daily-ops', 'GET', ['date' => $date]),
         );
-        self::assertArrayNotHasKey(
-            'vehicle:'.$vehicleId,
-            $combinedResponse->getData()['assignments']->all(),
-        );
+        self::assertArrayHasKey('boat:'.$boatId, $combinedResponse->getData()['assignments']->all());
+        self::assertArrayNotHasKey('vehicle:'.$vehicleId, $combinedResponse->getData()['assignments']->all());
 
-        $saveResponse = app(DailyOpsController::class)->save(Request::create('/daily-ops/vehicles/save', 'POST', [
-            'date' => $date,
-            'assignments' => [[
-                'operation_id' => $withoutTransferOperationId,
+        foreach ([
+            ['type' => 'boat', 'resource_id' => $boatId],
+            ['type' => 'vehicle', 'resource_id' => $vehicleId],
+        ] as $assignment) {
+            $saveResponse = app(DailyOpsController::class)->save(Request::create('/daily-ops/save', 'POST', [
+                'date' => $date,
+                'assignments' => [[
+                    'operation_id' => $withoutTransferOperationId,
+                    'type' => $assignment['type'],
+                    'resource_id' => $assignment['resource_id'],
+                    'driver_id' => null,
+                ]],
+            ]));
+
+            self::assertSame($assignment['type'] === 'boat' ? 200 : 422, $saveResponse->getStatusCode());
+            self::assertSame($assignment['type'] === 'boat' ? 1 : 0, DB::table('operation_assignments')
+                ->where('operation_id', $withoutTransferOperationId)
+                ->where('type', $assignment['type'])
+                ->where('resource_id', $assignment['resource_id'])
+                ->count());
+        }
+    }
+
+    public function test_resource_assignment_list_and_form_show_no_transfer_for_boats_only(): void
+    {
+        [, $regionId] = $this->createAssignedStaffRegion();
+        $tripId = DB::table('trips')->insertGetId([
+            'name' => 'Regional trip',
+            'region_id' => $regionId,
+            'status' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $withTransferId = DB::table('operations')->insertGetId([
+            'booking_id' => 'WITH-TRANSFER',
+            'id_trip' => $tripId,
+            'trip_date' => '2026-03-10',
+            'without_transfer' => false,
+            'status' => 'complete',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $withoutTransferId = DB::table('operations')->insertGetId([
+            'booking_id' => 'WITHOUT-TRANSFER',
+            'id_trip' => $tripId,
+            'trip_date' => '2026-03-10',
+            'without_transfer' => true,
+            'status' => 'complete',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $boatId = DB::table('boats')->insertGetId([
+            'name' => 'Regional boat',
+            'region_id' => $regionId,
+            'is_active' => true,
+        ]);
+        $unusedBoatId = DB::table('boats')->insertGetId([
+            'name' => 'Available boat',
+            'region_id' => $regionId,
+            'is_active' => true,
+        ]);
+        $vehicleId = DB::table('vehicles')->insertGetId([
+            'name' => 'Regional vehicle',
+            'region_id' => $regionId,
+            'status' => 'active',
+        ]);
+        foreach ([$withTransferId, $withoutTransferId] as $operationId) {
+            DB::table('operation_assignments')->insert([
+                'operation_id' => $operationId,
+                'type' => 'boat',
+                'resource_id' => $boatId,
+                'assign_date' => '2026-03-10',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+        DB::table('operation_assignments')->insert([
+            'operation_id' => $withoutTransferId,
+            'type' => 'vehicle',
+            'resource_id' => $vehicleId,
+            'assign_date' => '2026-03-10',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $controller = app(OperationAssignmentController::class);
+        $list = $controller->index(Request::create('/operation-assignments', 'GET', ['type' => 'boat']));
+        $listedOperationIds = $list->getData()['assignments']->getCollection()->pluck('operation_id')->map(
+            static fn ($id): int => (int) $id,
+        )->all();
+        self::assertContains($withTransferId, $listedOperationIds);
+        self::assertContains($withoutTransferId, $listedOperationIds);
+
+        $vehicleList = $controller->index(Request::create('/operation-assignments', 'GET', ['type' => 'vehicle']));
+        $listedVehicleOperationIds = $vehicleList->getData()['assignments']->getCollection()->pluck('operation_id')->map(
+            static fn ($id): int => (int) $id,
+        )->all();
+        self::assertNotContains($withoutTransferId, $listedVehicleOperationIds);
+
+        $form = $controller->create();
+        $availableOperationIds = $form->getData()['operations']->pluck('id')->map(
+            static fn ($id): int => (int) $id,
+        )->all();
+
+        self::assertContains($withTransferId, $availableOperationIds);
+        self::assertContains($withoutTransferId, $availableOperationIds);
+
+        $assertValidLinks = new ReflectionMethod(OperationAssignmentController::class, 'assertValidLinks');
+        $assertValidLinks->setAccessible(true);
+        $assertValidLinks->invoke($controller, [
+            'operation_id' => $withoutTransferId,
+            'type' => 'boat',
+            'resource_id' => $unusedBoatId,
+            'assign_date' => '2026-03-10',
+        ]);
+        try {
+            $assertValidLinks->invoke($controller, [
+                'operation_id' => $withoutTransferId,
                 'type' => 'vehicle',
                 'resource_id' => $vehicleId,
-                'driver_id' => null,
-            ]],
-        ]), 'vehicle');
-
-        self::assertSame(422, $saveResponse->getStatusCode());
-        self::assertSame(1, DB::table('operation_assignments')
-            ->where('operation_id', $withoutTransferOperationId)
-            ->where('type', 'vehicle')
-            ->where('resource_id', $vehicleId)
-            ->count());
+                'assign_date' => '2026-03-10',
+            ]);
+            self::fail('A vehicle cannot be assigned to an operation without transfer.');
+        } catch (HttpException $exception) {
+            self::assertSame(422, $exception->getStatusCode());
+        }
     }
 
     public function test_typed_save_preserves_posted_operations_and_saves_editable_assignments(): void

@@ -49,14 +49,18 @@ class CompanyCollectionBalanceService
             ->leftJoinSub($refundCounts, 'refund_counts', 'refund_counts.operation_id', '=', 'operation.id')
             ->where('operation.tenant_id', $tenantId)
             ->where('operation.id_company', $companyId)
-            ->get([
+            ->get(array_filter([
                 'operation.id',
                 'operation.id_currency',
                 'operation.status',
                 'operation.booking_status',
                 'operation.status_payment',
+                'operation.amount_remaining',
+                'operation.amount_total',
+                'operation.totalamount',
                 'operation.accounting_entry_id',
                 'currency.code as currency_code',
+                'currency.symbol as currency_symbol',
                 'entry.tenant_id as entry_tenant_id',
                 'entry.status as entry_status',
                 'line_totals.line_count',
@@ -68,9 +72,14 @@ class CompanyCollectionBalanceService
                 'line_totals.tenant_mismatch_count',
                 'payment_totals.refund_indicator_count',
                 'refund_counts.refund_count',
-            ]);
+                Schema::hasColumn('operations', 'currency_exchange_rate')
+                    ? 'operation.currency_exchange_rate'
+                    : null,
+            ]));
 
         $openingCents = 0;
+        $currencyBalances = [];
+        $egpEquivalentCents = 0;
         $exclusions = [
             'unsupported_currency' => 0,
             'cancelled' => 0,
@@ -81,7 +90,7 @@ class CompanyCollectionBalanceService
         $eligibleBookings = 0;
 
         foreach ($operations as $operation) {
-            if ((int) $operation->id_currency !== $currencyId || $operation->currency_code !== 'EGP') {
+            if (! $operation->id_currency || ! $operation->currency_code) {
                 $exclusions['unsupported_currency']++;
                 continue;
             }
@@ -102,11 +111,6 @@ class CompanyCollectionBalanceService
                 continue;
             }
 
-            if (! in_array($bookingStatus, ['confirmed', 'paid'], true)) {
-                $exclusions['unposted']++;
-                continue;
-            }
-
             if (! $operation->accounting_entry_id
                 || (int) $operation->entry_tenant_id !== $tenantId
                 || $operation->entry_status !== 'posted') {
@@ -124,11 +128,38 @@ class CompanyCollectionBalanceService
                 continue;
             }
 
-            $receivableDebit = $this->cents($operation->receivable_debit ?? 0);
-            if ($receivableDebit > 0) {
-                $openingCents += $receivableDebit;
-                $eligibleBookings++;
+            $remainingCents = $this->cents($operation->amount_remaining ?? 0);
+            if ($remainingCents <= 0) {
+                continue;
             }
+
+            $code = strtoupper((string) $operation->currency_code);
+            $codeKey = $code !== '' ? $code : 'UNKNOWN';
+            if (! isset($currencyBalances[$codeKey])) {
+                $currencyBalances[$codeKey] = [
+                    'currency_id' => (int) $operation->id_currency,
+                    'currency_code' => $code,
+                    'currency_symbol' => $operation->currency_symbol ?: $code,
+                    'remaining_native' => 0,
+                    'egp_equivalent' => 0,
+                ];
+            }
+            $currencyBalances[$codeKey]['remaining_native'] += $remainingCents;
+
+            $nativeTotal = (float) ($operation->amount_total ?? 0);
+            $egpTotal = (float) ($operation->totalamount ?? 0);
+            $ratio = $nativeTotal > 0 ? $egpTotal / $nativeTotal : 0;
+            if (! is_finite($ratio) || $ratio <= 0) {
+                $ratio = $this->currencyToEgpRate((int) $operation->id_currency, (float) ($operation->currency_exchange_rate ?? 0));
+            }
+            $equivalentCents = (int) round(($remainingCents / 100) * $ratio * 100);
+            $currencyBalances[$codeKey]['egp_equivalent'] += $equivalentCents;
+            $egpEquivalentCents += $equivalentCents;
+
+            if ($code === 'EGP') {
+                $openingCents += $remainingCents;
+            }
+            $eligibleBookings++;
         }
 
         [$previousCollectionsCents, $invalidCollections] = $this->verifiedCollectionCredits(
@@ -137,15 +168,36 @@ class CompanyCollectionBalanceService
             $currencyId,
             $receivableId,
         );
+        $allCurrencyPreviousCollections = $this->egpCollectionCredits($tenantId, $companyId, $receivableId);
+        if ($allCurrencyPreviousCollections > 0) {
+            $previousCollectionsCents = $allCurrencyPreviousCollections;
+        }
         $unattributedCreditsCents = $this->unattributedReceivableCredits(
             $tenantId,
-            $currencyId,
             $receivableId,
         );
 
         $reconciliationBlocked = $invalidCollections || $unattributedCreditsCents > 0
-            || $previousCollectionsCents > $openingCents;
-        $currentCents = max(0, $openingCents - $previousCollectionsCents);
+            || $previousCollectionsCents > $egpEquivalentCents;
+        $nativeCollections = $this->nativeCollectionsByCurrency($tenantId, $companyId, $receivableId);
+        foreach ($currencyBalances as &$currencyBalance) {
+            $collectedCents = (int) ($nativeCollections[$currencyBalance['currency_code']] ?? 0);
+            $currencyBalance['remaining_native'] = max(0, $currencyBalance['remaining_native'] - $collectedCents);
+            $nativeRemainingCents = $currencyBalance['remaining_native'];
+            $ratio = $nativeRemainingCents > 0
+                ? (($currencyBalance['egp_equivalent'] / max(1, $currencyBalance['remaining_native'] + $collectedCents)))
+                : 0;
+            $currencyBalance['remaining_egp_equivalent'] = $nativeRemainingCents > 0
+                ? (int) round($nativeRemainingCents * $ratio)
+                : 0;
+        }
+        unset($currencyBalance);
+
+        $egpRemainingCents = 0;
+        foreach ($currencyBalances as $balance) {
+            $egpRemainingCents += (int) ($balance['remaining_egp_equivalent'] ?? 0);
+        }
+        $currentCents = max(0, $egpRemainingCents);
 
         return [
             'ready' => true,
@@ -153,9 +205,15 @@ class CompanyCollectionBalanceService
             'currency_id' => $currencyId,
             'currency_code' => 'EGP',
             'receivable_account_id' => $receivableId,
-            'opening_balance' => $this->money($openingCents),
+            'opening_balance' => $this->money($egpEquivalentCents),
             'previous_collections' => $this->money($previousCollectionsCents),
             'remaining_balance' => $this->money($currentCents),
+            'currency_balances' => array_values(array_map(function (array $balance): array {
+                $balance['remaining_native'] = $this->money((int) $balance['remaining_native']);
+                $balance['egp_equivalent'] = $this->money((int) $balance['remaining_egp_equivalent']);
+                $balance['original_native'] = $balance['remaining_native'];
+                return $balance;
+            }, $currencyBalances)),
             'eligible_bookings' => $eligibleBookings,
             'exclusions' => $exclusions,
             'unattributed_1201_credits' => $this->money($unattributedCreditsCents),
@@ -163,7 +221,7 @@ class CompanyCollectionBalanceService
             'block_reason' => $this->blockReason(
                 $invalidCollections,
                 $unattributedCreditsCents,
-                $previousCollectionsCents > $openingCents,
+                $previousCollectionsCents > $egpEquivalentCents,
             ),
         ];
     }
@@ -331,7 +389,7 @@ class CompanyCollectionBalanceService
         return [$totalCents, $invalid];
     }
 
-    private function unattributedReceivableCredits(int $tenantId, int $currencyId, int $receivableId): int
+    private function unattributedReceivableCredits(int $tenantId, int $receivableId): int
     {
         $amount = DB::table('journal_lines as line')
             ->join('journal_entries as entry', 'entry.id', '=', 'line.entry_id')
@@ -345,11 +403,10 @@ class CompanyCollectionBalanceService
                     ->where('operation.tenant_id', $tenantId)
                     ->whereColumn('operation.accounting_entry_id', 'entry.id');
             })
-            ->whereNotExists(function ($query) use ($tenantId, $currencyId, $receivableId): void {
+            ->whereNotExists(function ($query) use ($tenantId, $receivableId): void {
                 $query->selectRaw('1')
                     ->from('company_collection_deposits as deposit')
                     ->where('deposit.tenant_id', $tenantId)
-                    ->where('deposit.currency_id', $currencyId)
                     ->where('deposit.source_account_id', $receivableId)
                     ->whereColumn('deposit.journal_entry_id', 'entry.id');
             })
@@ -382,11 +439,69 @@ class CompanyCollectionBalanceService
             'opening_balance' => '0.00',
             'previous_collections' => '0.00',
             'remaining_balance' => '0.00',
+            'currency_balances' => [],
             'eligible_bookings' => 0,
             'exclusions' => [],
             'reconciliation_blocked' => true,
             'block_reason' => $reason,
         ];
+    }
+
+    private function currencyToEgpRate(int $currencyId, float $fallbackRate): float
+    {
+        $egp = DB::table('currencies')->where('code', 'EGP')->first(['id']);
+        if ($egp && (int) $egp->id === $currencyId) {
+            return 1.0;
+        }
+
+        if (Schema::hasTable('tenant_currency_rates')) {
+            $override = DB::table('tenant_currency_rates')
+                ->where('tenant_id', TenantContext::id())
+                ->where('currency_id', $currencyId)
+                ->value('exchange_rate');
+            if ($override !== null) {
+                $fallbackRate = (float) $override;
+            }
+        }
+
+        return is_finite($fallbackRate) && $fallbackRate > 0 ? $fallbackRate : 0;
+    }
+
+    private function nativeCollectionsByCurrency(int $tenantId, int $companyId, int $receivableId): array
+    {
+        $collections = DB::table('company_collection_deposits as deposit')
+            ->leftJoin('currencies as currency', 'currency.id', '=', 'deposit.currency_id')
+            ->where('deposit.tenant_id', $tenantId)
+            ->where('deposit.company_id', $companyId)
+            ->where('deposit.source_account_id', $receivableId)
+            ->get(['deposit.amount', 'currency.code as currency_code']);
+
+        $totals = [];
+        foreach ($collections as $collection) {
+            $code = strtoupper((string) ($collection->currency_code ?? 'EGP'));
+            $totals[$code] = ($totals[$code] ?? 0) + $this->cents($collection->amount);
+        }
+
+        return $totals;
+    }
+
+    private function egpCollectionCredits(int $tenantId, int $companyId, int $receivableId): int
+    {
+        $deposits = DB::table('company_collection_deposits')
+            ->where('tenant_id', $tenantId)
+            ->where('company_id', $companyId)
+            ->where('source_account_id', $receivableId)
+            ->whereNotNull('journal_entry_id')
+            ->get(['journal_entry_id']);
+        if ($deposits->isEmpty()) {
+            return 0;
+        }
+
+        return $this->cents(DB::table('journal_lines')
+            ->whereIn('entry_id', $deposits->pluck('journal_entry_id')->filter()->unique())
+            ->where('account_id', $receivableId)
+            ->where('credit', '>', 0)
+            ->sum('credit'));
     }
 
     private function cents(mixed $amount): int

@@ -89,7 +89,7 @@ class SupplierBookingStatementController extends Controller
                         ->where('acc_no', 'not like', 'COM-%')
                         ->where('acc_no', 'not like', 'EMP-%')
                         ->orderBy('acc_no')
-                        ->get(['id', 'acc_no', 'name', 'type']);
+                        ->get(['id', 'acc_no', 'name', 'type', 'currency_id']);
                     $paymentRegions = TenantDatabase::table('regions')
                         ->where('is_active', true)
                         ->orderBy('name')
@@ -148,6 +148,7 @@ class SupplierBookingStatementController extends Controller
             'paymentHistory' => $paymentHistory,
             'paymentRequestKey' => $paymentRequestKey,
             'operationCostsAvailable' => $operationCostsAvailable,
+            'currencies' => $this->standardCurrencies(),
         ]);
     }
 
@@ -169,6 +170,29 @@ class SupplierBookingStatementController extends Controller
             'credits' => round((float) $totals->credits, 2),
             'debits' => round((float) $totals->debits, 2),
         ];
+    }
+
+    private function standardCurrencies()
+    {
+        if (! Schema::hasTable('currencies')) {
+            return collect();
+        }
+        $columns = ['id', 'code'];
+        if (Schema::hasColumn('currencies', 'name')) {
+            $columns[] = 'name';
+        }
+        if (Schema::hasColumn('currencies', 'symbol')) {
+            $columns[] = 'symbol';
+        }
+        $query = TenantDatabase::table('currencies')
+            ->whereIn('code', ['EGP', 'EUR', 'GBP', 'USD']);
+        if (Schema::hasColumn('currencies', 'is_active')) {
+            $query->where('is_active', true);
+        }
+
+        return $query
+            ->orderByRaw("CASE code WHEN 'EGP' THEN 1 WHEN 'EUR' THEN 2 WHEN 'GBP' THEN 3 WHEN 'USD' THEN 4 ELSE 5 END")
+            ->get($columns);
     }
 
     private function paymentPanelSchemaReady(SupplierAccountingService $accounting): bool

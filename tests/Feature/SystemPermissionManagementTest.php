@@ -175,6 +175,58 @@ class SystemPermissionManagementTest extends TestCase
         $this->assertFalse($staff->fresh()->system_permissions_managed);
     }
 
+    public function test_super_admin_can_grant_payment_methods_view_without_granting_updates(): void
+    {
+        $tenant = Tenant::query()->create(['name' => 'شركة طرق الدفع', 'status' => true]);
+        $companyAdmin = User::withoutGlobalScopes()->create([
+            'name' => 'مدير الشركة',
+            'username' => 'payment-admin',
+            'email' => 'payment-admin@example.test',
+            'password' => 'password',
+            'role' => 'admin',
+            'status' => true,
+            'tenant_id' => $tenant->id,
+        ]);
+        $superAdmin = User::withoutGlobalScopes()->create([
+            'name' => 'Super Admin',
+            'email' => 'superadmin@example.test',
+            'password' => 'password',
+            'role' => 'admin',
+            'status' => true,
+            'is_super_admin' => true,
+        ]);
+
+        $this->actingAs($superAdmin, 'superadmin')
+            ->withSession(['locale' => 'ar'])
+            ->get(route('superadmin.permissions.index', [
+                'tenant_id' => $tenant->id,
+                'user_id' => $companyAdmin->id,
+            ]))
+            ->assertOk()
+            ->assertSee('وسائل الدفع والحسابات')
+            ->assertSee(SystemPermissions::name('payment_methods', 'view'), false)
+            ->assertSee(SystemPermissions::name('payment_methods', 'update'), false);
+
+        $this->actingAs($superAdmin, 'superadmin')
+            ->post(route('superadmin.permissions.update'), [
+                'tenant_id' => $tenant->id,
+                'user_id' => $companyAdmin->id,
+                'permissions' => [SystemPermissions::name('payment_methods', 'view')],
+            ])
+            ->assertRedirect(route('superadmin.permissions.index', [
+                'tenant_id' => $tenant->id,
+                'user_id' => $companyAdmin->id,
+            ]));
+
+        $companyAdmin->refresh();
+        $this->assertTrue(SystemPermissions::allows($companyAdmin, 'payment_methods', 'view'));
+        $this->assertFalse(SystemPermissions::allows($companyAdmin, 'payment_methods', 'update'));
+
+        $this->actingAs($companyAdmin, 'admin')
+            ->put(route('accounting.payment-methods.update'), [])
+            ->assertForbidden();
+    }
+
     public function test_super_admin_can_grant_supplier_permissions_to_one_accountant_without_managing_other_permissions(): void
     {
         $tenant = Tenant::query()->create(['name' => 'شركة المحاسب', 'status' => true]);

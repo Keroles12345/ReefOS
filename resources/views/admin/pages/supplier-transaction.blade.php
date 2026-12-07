@@ -32,16 +32,50 @@
       <form method="POST" action="{{ route('accounting.suppliers.transactions.store', [$supplier, $type]) }}">
         @csrf
         <input type="hidden" name="request_key" value="{{ old('request_key', $requestKey) }}">
-        <input type="hidden" name="currency_code" value="EGP">
         <div class="grid-2">
           <div class="field">
-            <label for="supplier-amount">المبلغ (EGP) *</label>
+            <label for="supplier-currency">العملة *</label>
+            <select id="supplier-currency" name="currency_code" required>
+              @foreach($currencies as $currency)
+                <option value="{{ $currency->code }}" @selected(old('currency_code', 'EGP') === $currency->code)>
+                  {{ $currency->code }} — {{ $currency->name ?? $currency->code }}
+                </option>
+              @endforeach
+            </select>
+          </div>
+          <div class="field">
+            <label for="supplier-amount">المبلغ <span id="supplier-currency-label">(EGP)</span> *</label>
             <input id="supplier-amount" type="number" name="amount" min="0.01" step="0.01" max="9999999999999.99" value="{{ old('amount') }}" required>
           </div>
           <div class="field">
             <label for="supplier-date">تاريخ القيد *</label>
             <input id="supplier-date" type="date" name="transaction_date" value="{{ old('transaction_date', now()->toDateString()) }}" required>
           </div>
+          <script>
+            (() => {
+              const currencySelect = document.getElementById('supplier-currency');
+              const currencyLabel = document.getElementById('supplier-currency-label');
+              const counterpart = document.getElementById('counterpart-account');
+              if (!currencySelect) return;
+              const currencyIds = @json($currencies->mapWithKeys(fn ($currency) => [$currency->code => (int) $currency->id]));
+              const syncCurrency = () => {
+                const code = currencySelect.value || 'EGP';
+                if (currencyLabel) currencyLabel.textContent = `(${code})`;
+                if (!counterpart) return;
+                const selectedCurrencyId = String(currencyIds[code] || '');
+                Array.from(counterpart.options).forEach((option) => {
+                  if (!option.value) return;
+                  const accountCurrencyId = option.dataset.currencyId || '';
+                  option.disabled = code === 'EGP'
+                    ? accountCurrencyId !== '' && accountCurrencyId !== selectedCurrencyId
+                    : accountCurrencyId === '' || accountCurrencyId !== selectedCurrencyId;
+                });
+                if (counterpart.selectedOptions[0]?.disabled) counterpart.value = '';
+              };
+              currencySelect.addEventListener('change', syncCurrency);
+              syncCurrency();
+            })();
+          </script>
           @if($type === 'adjustment')
             <div class="field">
               <label for="supplier-direction">اتجاه التسوية *</label>
@@ -56,7 +90,7 @@
             <select id="counterpart-account" name="counterpart_account_id" required>
               <option value="">اختر حسابًا</option>
               @foreach($accounts as $account)
-                <option value="{{ $account->id }}" data-account-type="{{ $account->type }}" @selected((string) old('counterpart_account_id') === (string) $account->id)>
+                <option value="{{ $account->id }}" data-account-type="{{ $account->type }}" data-currency-id="{{ $account->currency_id ?? '' }}" @selected((string) old('counterpart_account_id') === (string) $account->id)>
                   {{ $account->acc_no }} — {{ $account->name }} ({{ $account->type }})
                 </option>
               @endforeach

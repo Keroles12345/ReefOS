@@ -22,6 +22,8 @@ class PaymentService
         float $amount,
         string $idempotencyKey,
         ?int $companyId = null,
+        ?string $paymentMethod = null,
+        ?string $currencyCode = null,
     ): array {
         $provider = config('services.marinax_payments.provider');
         if (! is_string($provider) || $provider === '') {
@@ -35,10 +37,15 @@ class PaymentService
             $operationQuery->where('id_company', $companyId);
         }
         $operation = $operationQuery->firstOrFail();
-        $currency = Currencies::query()->where('is_active', true)->findOrFail($operation->id_currency);
+        $currency = $currencyCode === null
+            ? Currencies::query()->where('is_active', true)->findOrFail($operation->id_currency)
+            : Currencies::query()->where('is_active', true)->where('code', strtoupper($currencyCode))->firstOrFail();
+        $paymentMethod = $paymentMethod ?? 'cash';
+        $accounting = app(SplitCurrencyPaymentAccountingService::class);
+        $accounting->assertReady();
 
         try {
-            $payment = DB::transaction(function () use ($operation, $provider, $amount, $keyHash, $currency, $tenantId, $companyId): Payment {
+            $payment = DB::transaction(function () use ($operation, $provider, $amount, $keyHash, $currency, $tenantId, $companyId, $paymentMethod, $accounting): Payment {
                 $operationQuery = operations::query()
                     ->where('tenant_id', $tenantId)
                     ->whereKey($operation->id);
@@ -51,7 +58,7 @@ class PaymentService
                     ->where('idempotency_key_hash', $keyHash)
                     ->first();
                 if ($existing) {
-                    $this->assertSameIntent($existing, $lockedOperation, $amount);
+                    $this->assertSameIntent($existing, $lockedOperation, $amount, $paymentMethod, $currency->code);
 
                     return $existing;
                 }
@@ -59,19 +66,44 @@ class PaymentService
                 if (! in_array($lockedOperation->booking_status, ['pending', 'confirmed'], true)) {
                     throw ValidationException::withMessages(['booking' => 'Only pending or confirmed bookings can accept a new payment.']);
                 }
+                $mapping = $accounting->assertReceiptConfiguration(
+                    $lockedOperation,
+                    $paymentMethod,
+                    (int) $currency->id,
+                );
 
-                $pendingAmount = (float) Payment::query()
+                $pendingPayments = Payment::query()
                     ->where('tenant_id', $tenantId)
                     ->where('operation_id', $lockedOperation->id)
                     ->where('status', 'pending')
-                    ->sum('amount');
-                if ($amount <= 0 || $amount > (float) $lockedOperation->amount_remaining - $pendingAmount) {
+                    ->get();
+                $pendingBookingAmount = 0.0;
+                foreach ($pendingPayments as $pending) {
+                    $pendingCurrencyId = (int) ($pending->currency_id ?: $lockedOperation->id_currency);
+                    $pendingRate = $accounting->activeRate($pendingCurrencyId);
+                    $pendingBookingAmount += $accounting->bookingAmountFor(
+                        (float) $pending->amount,
+                        $pendingRate,
+                        (float) $lockedOperation->totalamount,
+                        (float) $lockedOperation->amount_total,
+                    );
+                }
+                $requestedBookingAmount = $accounting->bookingAmountFor(
+                    $amount,
+                    $accounting->activeRate((int) $currency->id),
+                    (float) $lockedOperation->totalamount,
+                    (float) $lockedOperation->amount_total,
+                );
+                if ($amount <= 0 || $requestedBookingAmount > (float) $lockedOperation->amount_remaining - $pendingBookingAmount + 0.001) {
                     throw ValidationException::withMessages(['amount' => 'Payment amount must be positive and no greater than the unreserved booking balance.']);
                 }
 
                 return Payment::query()->create([
                     'operation_id' => $lockedOperation->id,
                     'provider' => $provider,
+                    'payment_method' => $paymentMethod,
+                    'currency_id' => $currency->id,
+                    'account_id' => $mapping->account_id,
                     'amount' => $amount,
                     'currency_code' => $currency->code,
                     'status' => 'pending',
@@ -86,7 +118,7 @@ class PaymentService
                 ->where('tenant_id', $tenantId)
                 ->where('idempotency_key_hash', $keyHash)
                 ->firstOrFail();
-            $this->assertSameIntent($payment, $operation, $amount);
+            $this->assertSameIntent($payment, $operation, $amount, $paymentMethod, $currency->code);
         }
 
         if ($payment->transaction_reference && isset($payment->metadata['redirect_url'])) {
@@ -144,6 +176,16 @@ class PaymentService
                 if (! $operationQuery->exists()) {
                     throw (new ModelNotFoundException)->setModel(Payment::class, [$paymentId]);
                 }
+                $accounting = app(SplitCurrencyPaymentAccountingService::class);
+                $accounting->assertReady();
+                if (! $lockedPayment->account_id || ! $lockedPayment->currency_id
+                    || ! $lockedPayment->payment_method || ! $lockedPayment->exchange_rate
+                    || ! $lockedPayment->journal_entry_id) {
+                    throw ValidationException::withMessages([
+                        'payment' => 'This payment has no complete immutable receipt snapshot and cannot be refunded automatically.',
+                    ]);
+                }
+                $accounting->eligibleAccount((int) $lockedPayment->account_id, (int) $lockedPayment->currency_id, 'أصول', false);
 
                 $existing = DB::table('payment_refunds')
                     ->where('tenant_id', $tenantId)
@@ -209,9 +251,18 @@ class PaymentService
         return Payment::query()->where('tenant_id', $tenantId)->findOrFail($paymentId);
     }
 
-    private function assertSameIntent(Payment $payment, operations $operation, float $amount): void
+    private function assertSameIntent(
+        Payment $payment,
+        operations $operation,
+        float $amount,
+        ?string $paymentMethod = null,
+        ?string $currencyCode = null,
+    ): void
     {
-        if ((int) $payment->operation_id !== (int) $operation->id || abs((float) $payment->amount - $amount) > 0.001) {
+        if ((int) $payment->operation_id !== (int) $operation->id
+            || abs((float) $payment->amount - $amount) > 0.001
+            || ($paymentMethod !== null && (string) $payment->payment_method !== $paymentMethod)
+            || ($currencyCode !== null && strtoupper((string) $payment->currency_code) !== strtoupper($currencyCode))) {
             throw ValidationException::withMessages(['Idempotency-Key' => 'This key was already used for a different payment request.']);
         }
     }

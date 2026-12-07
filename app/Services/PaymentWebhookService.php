@@ -93,6 +93,8 @@ class PaymentWebhookService
                             'succeeded_at' => now(),
                             'updated_at' => now(),
                         ]);
+                        app(SplitCurrencyPaymentAccountingService::class)->postReceipt($payment, $operation);
+                        $payment = DB::table('payments')->where('id', $payment->id)->first();
                         $notifyEvents[] = 'payment_succeeded';
                     }
                 } elseif ($data['type'] === 'payment.failed') {
@@ -136,8 +138,9 @@ class PaymentWebhookService
                             'processed_at' => now(),
                             'updated_at' => now(),
                         ]);
+                        $refundRecord = DB::table('payment_refunds')->where('id', $matchedRefund->id)->first();
                     } else {
-                        DB::table('payment_refunds')->insert([
+                        $refundId = DB::table('payment_refunds')->insertGetId([
                             'tenant_id' => $payment->tenant_id,
                             'payment_id' => $payment->id,
                             'idempotency_key_hash' => hash_hmac(
@@ -152,18 +155,29 @@ class PaymentWebhookService
                             'created_at' => now(),
                             'updated_at' => now(),
                         ]);
+                        $refundRecord = DB::table('payment_refunds')->where('id', $refundId)->first();
                     }
+                    app(SplitCurrencyPaymentAccountingService::class)->postRefund($payment, $refundRecord, $operation);
                     $notifyEvents[] = 'payment_refunded';
                 }
 
-                $balances = DB::table('payments')
+                $paymentRows = DB::table('payments')
                     ->where('tenant_id', $payment->tenant_id)
                     ->where('operation_id', $operation->id)
                     ->whereIn('status', ['succeeded', 'partially_refunded', 'refunded'])
-                    ->selectRaw('COALESCE(SUM(amount - amount_refunded), 0) AS paid')
-                    ->first();
-                $paid = min((float) $operation->amount_total, (float) $balances->paid);
-                if ((float) $balances->paid > (float) $operation->amount_total + 0.001) {
+                    ->get();
+                $recordedPaid = (float) $paymentRows->sum(function ($row): float {
+                    $bookingAmount = isset($row->booking_amount) && $row->booking_amount !== null
+                        ? (float) $row->booking_amount
+                        : (float) $row->amount;
+                    $refundedRatio = (float) $row->amount > 0
+                        ? min(1, (float) $row->amount_refunded / (float) $row->amount)
+                        : 0;
+
+                    return $bookingAmount * (1 - $refundedRatio);
+                });
+                $paid = min((float) $operation->amount_total, $recordedPaid);
+                if ($recordedPaid > (float) $operation->amount_total + 0.001) {
                     throw ValidationException::withMessages(['amount' => 'Recorded provider payments exceed the booking total.']);
                 }
                 $paymentStatus = $paid >= (float) $operation->amount_total && $paid > 0

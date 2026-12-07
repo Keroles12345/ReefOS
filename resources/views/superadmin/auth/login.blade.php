@@ -12,15 +12,19 @@
 
 
     <main class="login-wrapper">
+        <div class="auth-language-switcher">
+            @include('shared.language-switcher')
+        </div>
+
         <aside class="login-info">
             <a class="brand" href="{{ url('/') }}" aria-label="ReefOS">
                 <img src="{{ asset('images/reefos-logo-light.png') }}" alt="ReefOS" style="display:block;width:100%;max-width:300px;height:auto">
             </a>
 
             <div class="info-content">
-                <span class="badge">MARINAX PLATFORM</span>
+                <span class="badge">منصة MARINAX</span>
                 <h1>إدارة مركزية<br>بكل أمان</h1>
-                <p>مساحة مخصصة لإدارة الشركات والمستخدمين وإعدادات المنصة من مكان واحد.</p>
+                <p>لوحة مستقلة لإدارة الشركات ومستخدمي النظام.</p>
             </div>
 
             <div class="features">
@@ -48,7 +52,7 @@
                         <label for="email">البريد الإلكتروني</label>
                         <div class="input-wrapper">
                             <span class="input-icon" aria-hidden="true">✉</span>
-                            <input class="form-input" id="email" name="email" type="email" value="{{ old('email') }}" placeholder="name@example.com" required autocomplete="username" autofocus>
+                            <input class="form-input" id="email" name="email" type="email" dir="ltr" value="{{ old('email') }}" placeholder="name@example.com" required autocomplete="username" autofocus>
                         </div>
                         @error('email')<p class="error-message" role="alert">{{ $message }}</p>@enderror
                     </div>
@@ -57,7 +61,7 @@
                         <label for="password">كلمة المرور</label>
                         <div class="input-wrapper">
                             <span class="input-icon" aria-hidden="true">🔒</span>
-                            <input class="form-input" id="password" name="password" type="password" placeholder="أدخل كلمة المرور" required autocomplete="current-password">
+                            <input class="form-input" id="password" name="password" type="password" dir="ltr" placeholder="أدخل كلمة المرور" required autocomplete="current-password">
                             <button class="password-toggle" id="togglePassword" type="button" aria-label="إظهار كلمة المرور" aria-controls="password">👁</button>
                         </div>
                         @error('password')<p class="error-message" role="alert">{{ $message }}</p>@enderror

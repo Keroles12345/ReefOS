@@ -5,7 +5,7 @@
     <style>
         @page {
             size: A4 portrait;
-            margin: 7mm;
+            margin: 3mm;
         }
 
         * {
@@ -22,22 +22,27 @@
 
         .wrapper {
             width: 100%;
-            max-width: 196mm;
+            max-width: 204mm;
             margin: auto;
+        }
+
+        .ticket-copy {
+            page-break-inside: avoid;
+            margin-bottom: 2mm;
         }
 
         .ticket-card {
             display: table;
             width: 100%;
-            height: 88mm;
-            max-height: 88mm;
+            height: 76mm;
+            max-height: 76mm;
             table-layout: fixed;
             background: #ffffff;
             border-radius: 10px;
             box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
             border: 1px solid #e2e8f0;
             overflow: hidden;
-            margin-bottom: 5mm;
+            margin-bottom: 0;
             page-break-inside: avoid;
         }
 
@@ -58,90 +63,95 @@
             background-size: cover;
             background-position: center;
             @endif
-            padding: 8mm 5mm 5mm;
-            height: 88mm;
+            padding: 7mm 4mm 4mm;
+            height: 76mm;
         }
 
-        .brand-logo { position: absolute; top: 4mm; left: 4mm; right: 4mm; color: #ffffff; }
-        .brand-logo img { display: block; width: 34mm; max-width: 100%; height: 12mm; object-fit: contain; object-position: left center; margin-bottom: 2mm; }
-        .brand-logo .brand-name { font-size: 12px; font-weight: bold; letter-spacing: 0.2px; }
-        .brand-logo .brand-tagline { font-size: 7px; letter-spacing: 0.8px; text-transform: uppercase; opacity: 0.85; margin-top: 1mm; }
+        .brand-logo { position: absolute; top: 3mm; left: 3mm; right: 3mm; padding: 2mm; border-radius: 4px; background: #ffffff; color: #17324a; }
+        .brand-logo img { display: block; width: 34mm; max-width: 100%; height: 10mm; object-fit: contain; object-position: left center; margin-bottom: 1mm; }
+        .brand-logo .brand-name { font-size: 9px; font-weight: bold; letter-spacing: 0.2px; }
+        .brand-logo .brand-tagline { font-size: 6px; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.85; margin-top: 1mm; }
 
         .info-panel {
             display: table-cell;
             width: 42%;
             vertical-align: top;
-            padding: 7mm 5mm 4mm;
+            padding: 4mm 4mm 3mm;
             border-right: 2px dashed #cbd5e0;
         }
 
-        .eyebrow { font-size: 11px; font-weight: bold; letter-spacing: 1.5px; color: #0b6e99; text-transform: uppercase; margin-bottom: 6px; }
-        .trip-title { font-size: 16px; font-weight: bold; color: #0f2e4a; margin: 0 0 2px; line-height: 1.15; }
-        .trip-subtitle { font-size: 8px; color: #7c8a9a; margin-bottom: 7px; }
+        .eyebrow { font-size: 9px; font-weight: bold; letter-spacing: 1px; color: #0b6e99; text-transform: uppercase; margin-bottom: 3px; }
+        .trip-title { font-size: 13px; font-weight: bold; color: #0f2e4a; margin: 0 0 2px; line-height: 1.15; }
+        .trip-subtitle { font-size: 7px; color: #7c8a9a; margin-bottom: 4px; }
 
         .detail-rows { display: table; width: 100%; }
         .detail-row { display: table-row; }
-        .detail-icon-cell { display: table-cell; width: 18px; padding: 4px 0; vertical-align: top; }
-        .detail-text-cell { display: table-cell; padding: 4px 0 4px 5px; vertical-align: top; }
-        .detail-label { display: block; font-size: 7px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.3px; }
-        .detail-value { font-size: 10px; font-weight: bold; color: #17324a; }
+        .detail-icon-cell { display: table-cell; width: 16px; padding: 2px 0; vertical-align: top; }
+        .detail-text-cell { display: table-cell; padding: 2px 0 2px 4px; vertical-align: top; }
+        .detail-label { display: block; font-size: 6px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.3px; }
+        .detail-value { font-size: 8px; font-weight: bold; color: #17324a; }
 
-        .enjoy-banner { margin-top: 6px; background: #eef6fb; border-radius: 12px; padding: 5px 8px; font-size: 8px; font-weight: bold; color: #0b6e99; text-align: center; }
+        .enjoy-banner { margin-top: 3px; background: #eef6fb; border-radius: 8px; padding: 3px 6px; font-size: 7px; font-weight: bold; color: #0b6e99; text-align: center; }
         .enjoy-banner img { vertical-align: middle; margin-right: 4px; }
 
-        .meta-panel { display: table-cell; width: 20%; vertical-align: top; padding: 7mm 3mm 4mm; }
-        .meta-block { margin-bottom: 7px; }
-        .meta-label { font-size: 7px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 2px; }
-        .meta-value { font-size: 9px; font-weight: bold; color: #0b6e99; word-wrap: break-word; }
+        .meta-panel { display: table-cell; width: 20%; vertical-align: top; padding: 4mm 2mm 3mm; }
+        .meta-block { margin-bottom: 4px; }
+        .meta-label { font-size: 6px; color: #8a94a3; text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 1px; }
+        .meta-value { font-size: 8px; font-weight: bold; color: #0b6e99; word-wrap: break-word; }
 
-        .qr-panel { display: table-cell; width: 15%; vertical-align: middle; text-align: center; background: #eaf3fa; padding: 10px 7px; position: relative; }
-        .qr-eyebrow { font-size: 10px; font-weight: bold; letter-spacing: 0.5px; color: #0b6e99; text-transform: uppercase; margin-bottom: 12px; }
-        .qr-frame { display: inline-block; background: #ffffff; padding: 8px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08); }
-        .qr-frame img { display: block; width: 62px; height: 62px; }
-        .qr-code-text { margin-top: 6px; font-size: 8px; font-weight: bold; color: #17324a; letter-spacing: 0.2px; word-break: break-all; }
+        .qr-panel { display: table-cell; width: 15%; vertical-align: middle; text-align: center; background: #eaf3fa; padding: 4px; position: relative; }
+        .qr-eyebrow { font-size: 8px; font-weight: bold; letter-spacing: 0.3px; color: #0b6e99; text-transform: uppercase; margin-bottom: 4px; }
+        .qr-frame { display: inline-block; background: #ffffff; padding: 4px; border-radius: 6px; }
+        .qr-frame img { display: block; width: 86px; height: 86px; }
+        .qr-code-text { margin-top: 3px; font-size: 7px; font-weight: bold; color: #17324a; letter-spacing: 0.2px; word-break: break-all; }
 
-        .notch { position: absolute; width: 20px; height: 20px; background: #eef1f4; border-radius: 50%; z-index: 2; }
-        .notch-top { top: -10px; left: -10px; }
-        .notch-bottom { bottom: -10px; left: -10px; }
+        .notch { position: absolute; width: 14px; height: 14px; background: #eef1f4; border-radius: 50%; z-index: 2; }
+        .notch-top { top: -7px; left: -7px; }
+        .notch-bottom { bottom: -7px; left: -7px; }
 
-        .footer-note { text-align: center; font-size: 8px; color: #8a94a3; margin-top: 3px; }
+        .footer-note { text-align: center; font-size: 5px; line-height: 1.05; color: #8a94a3; margin-top: 0; }
     </style>
 
 
 <body>
 
-@php
-    $operation = $ticket->operation;
-    $ticketSerial = $operation->booking_id ?? '—';
-    $pickupLocation = trim((string) ($operation->custom_hotel_name
-        ?: ($operation->tripHotel?->hotel?->name ?? '')));
-    $hasTransfer = ! (bool) ($operation->without_transfer ?? false) && $pickupLocation !== '';
-    $pickupTimeValue = $operation->time_pickup
-        ?: ($operation->tripHotel?->pickup_time ?: $operation->trip_time);
-    $pickupTime = $pickupTimeValue
-        ? \Carbon\Carbon::parse($pickupTimeValue)->format('h:i A')
-        : '';
-    $currencyLabel = $operation->currency?->code ?: ($operation->currency?->symbol ?? '');
-    $tripDate = $operation->trip_date
-        ? \Carbon\Carbon::parse($operation->trip_date)->format('d M Y')
-        : '';
-    $tripTime = $operation->trip_time
-        ? \Carbon\Carbon::parse($operation->trip_time)->format('h:i A')
-        : '';
-
-    $guestsParts = [];
-    $guestsParts[] = $operation->adults . ' Adult' . ($operation->adults > 1 ? 's' : '');
-    if ($operation->children > 0) {
-        $guestsParts[] = $operation->children . ' Child' . ($operation->children > 1 ? 'ren' : '');
-    }
-    if ($operation->infants > 0) {
-        $guestsParts[] = $operation->infants . ' Infant' . ($operation->infants > 1 ? 's' : '');
-    }
-    $guestsText = implode(', ', $guestsParts);
-@endphp
-
 <div class="wrapper">
 
+    @foreach($ticketCards as $ticketCard)
+    @php
+        $ticket = $ticketCard['ticket'];
+        $qrCode = $ticketCard['qrCode'];
+        $companyName = $ticketCard['companyName'];
+        $companyLogo = $ticketCard['companyLogo'];
+        $operation = $ticket->operation;
+        $ticketSerial = $operation->booking_id ?? '—';
+        $pickupLocation = trim((string) ($operation->custom_hotel_name
+            ?: ($operation->tripHotel?->hotel?->name ?? '')));
+        $hasTransfer = ! (bool) ($operation->without_transfer ?? false) && $pickupLocation !== '';
+        $pickupTimeValue = $operation->time_pickup
+            ?: ($operation->tripHotel?->pickup_time ?: $operation->trip_time);
+        $pickupTime = $pickupTimeValue
+            ? \Carbon\Carbon::parse($pickupTimeValue)->format('h:i A')
+            : '';
+        $currencyLabel = $operation->currency?->code ?: ($operation->currency?->symbol ?? '');
+        $tripDate = $operation->trip_date
+            ? \Carbon\Carbon::parse($operation->trip_date)->format('d M Y')
+            : '';
+        $tripTime = $operation->trip_time
+            ? \Carbon\Carbon::parse($operation->trip_time)->format('h:i A')
+            : '';
+
+        $guestsParts = [];
+        $guestsParts[] = $operation->adults . ' Adult' . ($operation->adults > 1 ? 's' : '');
+        if ($operation->children > 0) {
+            $guestsParts[] = $operation->children . ' Child' . ($operation->children > 1 ? 'ren' : '');
+        }
+        if ($operation->infants > 0) {
+            $guestsParts[] = $operation->infants . ' Infant' . ($operation->infants > 1 ? 's' : '');
+        }
+        $guestsText = implode(', ', $guestsParts);
+    @endphp
+    <div class="ticket-copy" @if($loop->iteration % 3 === 0 && ! $loop->last) style="page-break-after: always;" @endif>
     <div class="ticket-card">
         <div class="ticket-row">
 
@@ -257,6 +267,8 @@
         @endif
     </div>
     <div class="footer-note">Please keep this ticket and show it when requested.</div>
+    </div>
+    @endforeach
 
 </div>
 

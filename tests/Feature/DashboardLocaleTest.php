@@ -34,6 +34,33 @@ class DashboardLocaleTest extends TestCase
             ->assertSee('/locale');
     }
 
+    public function test_all_dashboard_login_pages_follow_the_selected_locale_and_offer_a_language_switcher(): void
+    {
+        $loginPages = [
+            '/admin' => 'Admin Workspace',
+            '/dashboard' => 'Staff Login',
+            '/superadmin' => 'System Administrator Login',
+        ];
+
+        foreach ($loginPages as $path => $englishTitle) {
+            $this->withSession(['locale' => 'ar'])
+                ->get($path)
+                ->assertOk()
+                ->assertSee('lang="ar" dir="rtl"', false)
+                ->assertSee('تسجيل الدخول')
+                ->assertSee('name="locale"', false)
+                ->assertSee('dir="ltr"', false);
+
+            $this->withSession(['locale' => 'en'])
+                ->get($path)
+                ->assertOk()
+                ->assertSee('lang="en" dir="ltr"', false)
+                ->assertSee($englishTitle)
+                ->assertSee('Email address')
+                ->assertSee('name="locale"', false);
+        }
+    }
+
     public function test_only_supported_locales_can_be_selected(): void
     {
         $this->from('/')->post('/locale', ['locale' => 'fr'])

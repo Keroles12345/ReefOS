@@ -53,9 +53,9 @@
               <td>{{ $purchase->supplier->name }}</td>
               <td dir="ltr">{{ $purchase->reference_number ?: '—' }}</td>
               <td>{{ $purchase->payment_method === 'credit' ? 'آجل' : 'نقدي' }}</td>
-              <td class="num">{{ number_format((float) $purchase->amount, 2) }} EGP</td>
-              <td class="num">{{ number_format((float) $purchase->paid_amount, 2) }} EGP</td>
-              <td class="num">{{ number_format(max(0, (float) $purchase->amount - (float) $purchase->paid_amount), 2) }} EGP</td>
+              <td class="num">{{ number_format((float) $purchase->amount, 2) }} {{ $purchase->currency_code }}</td>
+              <td class="num">{{ number_format((float) $purchase->paid_amount, 2) }} {{ $purchase->currency_code }}</td>
+              <td class="num">{{ number_format(max(0, (float) $purchase->amount - (float) $purchase->paid_amount), 2) }} {{ $purchase->currency_code }}</td>
               <td>
                 @if($purchase->status === 'paid') مدفوعة
                 @elseif($purchase->status === 'partial') مدفوعة جزئيًا
@@ -68,6 +68,7 @@
                   <button class="btn btn-gold btn-sm" type="button"
                     data-pay-purchase="{{ $purchase->id }}"
                     data-name="{{ $purchase->supplier->name }}"
+                    data-currency="{{ $purchase->currency_code }}"
                     data-remaining="{{ number_format(max(0, (float) $purchase->amount - (float) $purchase->paid_amount), 2, '.', '') }}"
                     onclick="openPaymentModal(this)">تسجيل دفعة</button>
                   @endsystemPermission
@@ -95,7 +96,6 @@
     <form method="POST" action="{{ route('accounting.suppliers.purchases.store') }}">
       @csrf
       <input type="hidden" name="request_key" value="{{ $requestKey }}">
-      <input type="hidden" name="currency_code" value="EGP">
       <div class="modal-body">
         @if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
         <div class="grid-2">
@@ -113,12 +113,20 @@
             <select id="purchase-expense" name="expense_account_id" required>
               <option value="">اختر الحساب</option>
               @foreach($expenseAccounts as $account)
-                <option value="{{ $account->id }}">{{ $account->acc_no }} — {{ $account->name }}</option>
+                <option value="{{ $account->id }}" data-currency-id="{{ $account->currency_id ?? '' }}">{{ $account->acc_no }} — {{ $account->name }}</option>
               @endforeach
             </select>
           </div>
           <div class="field"><label for="purchase-date">التاريخ *</label><input id="purchase-date" type="date" name="purchase_date" value="{{ now()->toDateString() }}" required></div>
-          <div class="field"><label for="purchase-amount">المبلغ (EGP) *</label><input id="purchase-amount" type="number" name="amount" min="0.01" step="0.01" required></div>
+          <div class="field">
+            <label for="purchase-currency">العملة *</label>
+            <select id="purchase-currency" name="currency_code" required>
+              @foreach($currencies as $currency)
+                <option value="{{ $currency->code }}">{{ $currency->code }} — {{ $currency->name ?? $currency->code }}</option>
+              @endforeach
+            </select>
+          </div>
+          <div class="field"><label for="purchase-amount">المبلغ <span id="purchase-currency-label">(EGP)</span> *</label><input id="purchase-amount" type="number" name="amount" min="0.01" step="0.01" required></div>
           <div class="field">
             <label for="purchase-method">طريقة الدفع *</label>
             <select id="purchase-method" name="payment_method" required onchange="togglePurchasePaymentFields()">
@@ -132,7 +140,7 @@
             <select id="purchase-cash" name="cash_account_id">
               <option value="">اختر حسابًا</option>
               @foreach($cashAccounts as $account)
-                <option value="{{ $account->id }}">{{ $account->acc_no }} — {{ $account->name }}</option>
+                <option value="{{ $account->id }}" data-currency-id="{{ $account->currency_id ?? '' }}">{{ $account->acc_no }} — {{ $account->name }}</option>
               @endforeach
             </select>
           </div>
@@ -165,13 +173,13 @@
       <input type="hidden" name="request_key" value="{{ (string) Str::uuid() }}">
       <div class="modal-body">
         <div class="grid-2">
-          <div class="field"><label for="payment-amount">المبلغ (EGP) *</label><input id="payment-amount" type="number" name="amount" min="0.01" step="0.01" required></div>
+          <div class="field"><label for="payment-amount">المبلغ <span id="payment-currency-label">(EGP)</span> *</label><input id="payment-amount" type="number" name="amount" min="0.01" step="0.01" required></div>
           <div class="field"><label for="payment-date">التاريخ *</label><input id="payment-date" type="date" name="payment_date" value="{{ now()->toDateString() }}" required></div>
           <div class="field">
             <label for="payment-cash">الصندوق / البنك *</label>
             <select id="payment-cash" name="cash_account_id" required>
               @foreach($cashAccounts as $account)
-                <option value="{{ $account->id }}">{{ $account->acc_no }} — {{ $account->name }}</option>
+                <option value="{{ $account->id }}" data-currency-id="{{ $account->currency_id ?? '' }}">{{ $account->acc_no }} — {{ $account->name }}</option>
               @endforeach
             </select>
           </div>
@@ -199,12 +207,50 @@ function togglePurchasePaymentFields() {
   document.getElementById('purchase-cash-field').hidden = false;
   document.getElementById('purchase-cash').required = method === 'cash';
 }
+const purchaseCurrency = document.getElementById('purchase-currency');
+const purchaseCurrencyLabel = document.getElementById('purchase-currency-label');
+const purchaseCash = document.getElementById('purchase-cash');
+const purchaseExpense = document.getElementById('purchase-expense');
+const currencyIds = @json($currencies->mapWithKeys(fn ($currency) => [$currency->code => (int) $currency->id]));
+if (purchaseCurrency) {
+  const syncPurchaseCurrency = () => {
+    const code = purchaseCurrency.value || 'EGP';
+    if (purchaseCurrencyLabel) purchaseCurrencyLabel.textContent = `(${code})`;
+    const currencyId = String(currencyIds[code] || '');
+    [purchaseCash, purchaseExpense].forEach((select) => {
+      if (!select) return;
+      Array.from(select.options).forEach((option) => {
+        if (!option.value) return;
+        const accountCurrencyId = option.dataset.currencyId || '';
+        option.disabled = code === 'EGP'
+          ? accountCurrencyId !== '' && accountCurrencyId !== currencyId
+          : accountCurrencyId === '' || accountCurrencyId !== currencyId;
+      });
+      if (select.selectedOptions[0]?.disabled) select.value = '';
+    });
+  };
+  purchaseCurrency.addEventListener('change', syncPurchaseCurrency);
+  syncPurchaseCurrency();
+}
 function openPaymentModal(button) {
   const id = button.dataset.payPurchase;
+  const code = button.dataset.currency || 'EGP';
+  const currencyId = String(currencyIds[code] || '');
   document.getElementById('purchase-payment-form').action = @json(url('/operation-resources/suppliers/purchases')) + '/' + id + '/pay';
   document.getElementById('purchase-payment-title').textContent = 'تسجيل دفعة — ' + button.dataset.name;
+  document.getElementById('payment-currency-label').textContent = `(${code})`;
   document.getElementById('payment-amount').value = button.dataset.remaining;
   document.getElementById('payment-amount').max = button.dataset.remaining;
+  const paymentCash = document.getElementById('payment-cash');
+  if (paymentCash) {
+    Array.from(paymentCash.options).forEach((option) => {
+      if (!option.value) return;
+      const accountCurrencyId = option.dataset.currencyId || '';
+      option.disabled = code === 'EGP'
+        ? accountCurrencyId !== '' && accountCurrencyId !== currencyId
+        : accountCurrencyId === '' || accountCurrencyId !== currencyId;
+    });
+  }
   document.getElementById('purchase-payment-modal').classList.add('open');
 }
 </script>

@@ -35,6 +35,7 @@ class CompanyStatementController extends Controller
         $bookingDetails = null;
         $unassignedCurrencyBookings = 0;
         $collectionBalance = [];
+        $collectionCurrencies = collect();
         $companyDeposits = collect();
         $cashboxAccounts = collect();
         $transferFeatureAvailable = $this->transferSchemaReady();
@@ -113,6 +114,30 @@ class CompanyStatementController extends Controller
             if ($transferFeatureAvailable) {
                 $collectionBalance = app(CompanyCollectionBalanceService::class)
                     ->forCompany((int) $selectedCompany->id);
+                $currencyColumns = ['id', 'code'];
+                if (Schema::hasColumn('currencies', 'name')) {
+                    $currencyColumns[] = 'name';
+                }
+                if (Schema::hasColumn('currencies', 'symbol')) {
+                    $currencyColumns[] = 'symbol';
+                }
+                $currencyQuery = TenantDatabase::table('currencies')
+                    ->whereIn('code', ['EGP', 'EUR', 'GBP', 'USD']);
+                if (Schema::hasColumn('currencies', 'is_active')) {
+                    $currencyQuery->where('is_active', true);
+                }
+                $collectionCurrencies = $currencyQuery
+                    ->get($currencyColumns)
+                    ->sortBy(function ($currency): int {
+                        return match ((string) $currency->code) {
+                            'EGP' => 1,
+                            'EUR' => 2,
+                            'GBP' => 3,
+                            'USD' => 4,
+                            default => 99,
+                        };
+                    })
+                    ->values();
                 $cashboxAccounts = TenantDatabase::table('accounts')
                     ->where('is_active', true)
                     ->where('is_cashbox', true)
@@ -206,6 +231,7 @@ class CompanyStatementController extends Controller
             'unassignedCurrencyBookings' => $unassignedCurrencyBookings,
             'bookingDetails' => $bookingDetails,
             'collectionBalance' => $collectionBalance,
+            'collectionCurrencies' => $collectionCurrencies,
             'companyDeposits' => $companyDeposits,
             'cashboxAccounts' => $cashboxAccounts,
             'transferFeatureAvailable' => $transferFeatureAvailable,
@@ -227,6 +253,7 @@ class CompanyStatementController extends Controller
         $data = $request->validate([
             'company_id' => ['required', 'integer', 'tenant_exists:companies,id'],
             'company_token' => ['required', 'string', 'size:64'],
+            'currency_id' => ['sometimes', 'nullable', 'integer', 'tenant_exists:currencies,id'],
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2', 'max:9999999999999.99'],
             'destination_account_id' => ['required', 'integer', 'tenant_exists:accounts,id'],
             'deposit_date' => ['required', 'date'],

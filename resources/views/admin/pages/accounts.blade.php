@@ -32,7 +32,7 @@
     <table class="tbl" id="acc-table">
       <thead>
         <tr>
-          <th class="num">رقم الحساب</th><th>اسم الحساب</th><th>النوع</th>
+          <th class="num">رقم الحساب</th><th>اسم الحساب</th><th>النوع</th><th>عملة الحساب</th>
           <th class="num">الرصيد الافتتاحي</th><th class="num">الرصيد الحالي</th><th class="num">الميزانية التقديرية</th><th class="num">إجراءات</th>
         </tr>
       </thead>
@@ -57,6 +57,16 @@
           <option value="{{ $t }}">{{ $t }}</option>
           @endforeach
         </select>
+      </div>
+      <div class="field">
+        <label for="f-currency">عملة الحساب</label>
+        <select id="f-currency">
+          <option value="">جنيه مصري (EGP) — العملة القديمة الافتراضية</option>
+          @foreach(($currencies ?? collect()) as $currency)
+          <option value="{{ data_get($currency, 'id') }}">{{ data_get($currency, 'name') }} ({{ data_get($currency, 'code') }})</option>
+          @endforeach
+        </select>
+        <small class="hint">الحسابات القديمة ذات العملة الفارغة تعامل كحسابات بالجنيه المصري.</small>
       </div>
       <div class="field"><label>الحساب الأب (اختياري)</label><select id="f-parent"><option value="">— حساب رئيسي —</option></select></div>
       <div class="field">
@@ -103,6 +113,9 @@
 @section('scripts')
 <script>
 let ACCOUNTS = [];
+const ACCOUNT_CURRENCIES = @json(collect($currencies ?? [])->map(function ($currency) {
+  return ['id' => (string) data_get($currency, 'id'), 'name' => (string) data_get($currency, 'name'), 'code' => (string) data_get($currency, 'code')];
+})->values());
 @php($canCreateAccounts = in_array($user->role, ['admin', 'accountant', 'account_user'], true) && \App\Support\SystemPermissions::allows($user, 'accounts', 'create'))
 @php($canEditAccounts = in_array($user->role, ['admin', 'accountant', 'account_user'], true) && \App\Support\SystemPermissions::allows($user, 'accounts', 'update'))
 @php($canDeleteAccounts = $user->role === 'admin' && \App\Support\SystemPermissions::allows($user, 'accounts', 'delete'))
@@ -121,24 +134,36 @@ async function load() {
 function render(list) {
   const tb = $('#acc-table tbody');
   if (!list.length) {
-    tb.innerHTML = '<tr><td colspan="7" class="empty-state"><div class="big">📚</div>لا توجد حسابات — أضف أول حساب أو استورد من إكسيل</td></tr>';
+    tb.innerHTML = '<tr><td colspan="8" class="empty-state"><div class="big">📚</div>لا توجد حسابات — أضف أول حساب أو استورد من إكسيل</td></tr>';
     return;
   }
   tb.innerHTML = list.map(a => `
     <tr>
       <td class="num">${esc(a.acc_no)}</td>
-      <td>${esc(a.name)} ${a.is_system ? '<span class="badge gray">حساب أساسي مشترك</span>' : ''} ${Boolean(Number(a.is_cashbox)) ? '<span class="badge region">صندوق/بنك</span>' : ''} ${a.is_active !== undefined && !Boolean(Number(a.is_active)) ? '<span class="badge gray">غير نشط</span>' : ''}</td>
+      <td>${esc(a.display_name || a.name)} ${a.is_system ? '<span class="badge gray">حساب أساسي مشترك</span>' : ''} ${Boolean(Number(a.is_cashbox)) ? '<span class="badge region">صندوق/بنك</span>' : ''} ${a.is_active !== undefined && !Boolean(Number(a.is_active)) ? '<span class="badge gray">غير نشط</span>' : ''}</td>
       <td>${a.type ? `<span class="badge region">${esc(a.type)}</span>` : '<span class="badge gray">—</span>'}</td>
+      <td>${accountCurrencyName(a.currency_id)}</td>
       <td class="num">${fmt(a.opening_balance)}</td>
       <td class="num">${fmt(Math.abs(Number(a.current_balance || 0)))} <span class="hint">${accountBalanceSide(a.current_balance)}${a.current_balance_includes_children ? ' · يشمل الفروع' : ''}</span></td>
       <td class="num ${a.budget > 0 ? 'budget-cell' : ''}">${a.budget > 0 ? fmt(a.budget) : '<span class="badge gray">—</span>'}</td>
       <td class="num">
         ${CAN_EDIT_ACCOUNTS ? `
-        <button class="btn btn-sm btn-dark act-btn" title="تعديل" onclick='editAcc(${JSON.stringify({id:a.id, acc_no:a.acc_no, name:a.name, type:a.type, parent_account_id:a.parent_account_id, opening_balance:a.opening_balance, budget:a.budget, is_system:a.is_system, is_cashbox:a.is_cashbox, is_active:a.is_active})})'>✏️</button>
+        <button class="btn btn-sm btn-dark act-btn" title="تعديل" onclick='editAcc(${JSON.stringify({id:a.id, acc_no:a.acc_no, name:a.name, type:a.type, currency_id:a.currency_id, parent_account_id:a.parent_account_id, opening_balance:a.opening_balance, budget:a.budget, is_system:a.is_system, is_cashbox:a.is_cashbox, is_active:a.is_active})})'>✏️</button>
         ` : ''}
         ${CAN_DELETE_ACCOUNTS && !a.is_system ? `<button class="btn btn-sm btn-red act-btn" title="حذف" onclick="delAcc(${a.id}, '${esc(a.acc_no)}')">🗑️</button>` : ''}
       </td>
     </tr>`).join('');
+}
+
+function accountMatchesSearch(account, query) {
+  return [account.acc_no, account.name, account.display_name]
+    .some(value => String(value || '').includes(query));
+}
+
+function accountCurrencyName(currencyId) {
+  if (currencyId === null || currencyId === undefined || currencyId === '') return '<span class="badge gray">جنيه مصري (EGP)</span>';
+  const currency = ACCOUNT_CURRENCIES.find(item => String(item.id) === String(currencyId));
+  return currency ? esc(`${currency.name} (${currency.code})`) : '<span class="badge gray">—</span>';
 }
 
 function accountBalanceSide(balance) {
@@ -149,13 +174,14 @@ function accountBalanceSide(balance) {
 
 $('#search').addEventListener('input', e => {
   const q = e.target.value.trim();
-  render(!q ? ACCOUNTS : ACCOUNTS.filter(a => a.acc_no.includes(q) || a.name.includes(q)));
+  render(!q ? ACCOUNTS : ACCOUNTS.filter(a => accountMatchesSearch(a, q)));
 });
 
 function openAccModal() {
   $('#acc-modal-title').textContent = 'حساب جديد';
   $('#f-id').value = ''; $('#f-no').value = ''; $('#f-name').value = '';
   $('#f-type').value = ''; $('#f-open').value = '0'; $('#f-budget').value = '0';
+  $('#f-currency').value = '';
   $('#f-is-cashbox').checked = false; $('#f-is-active').checked = true;
   const parentId = new URLSearchParams(location.search).get('parent_id') || '';
   populateAccountParents(parentId);
@@ -172,6 +198,7 @@ function editAcc(a) {
   $('#acc-modal-title').textContent = 'تعديل حساب';
   $('#f-id').value = a.id; $('#f-no').value = a.acc_no;
   $('#f-name').value = a.name; $('#f-type').value = a.type || '';
+  $('#f-currency').value = a.currency_id === null || a.currency_id === undefined ? '' : String(a.currency_id);
   populateAccountParents(a.parent_account_id || '', a.id);
   $('#f-open').value = a.opening_balance; $('#f-budget').value = a.budget || 0;
   $('#f-is-cashbox').checked = Boolean(Number(a.is_cashbox));
@@ -212,6 +239,7 @@ async function saveAccount() {
     acc_no: $('#f-no').value.trim(),
     name: $('#f-name').value.trim(),
     type: $('#f-type').value,
+    currency_id: $('#f-currency').value || null,
     parent_account_id: $('#f-parent').value || null,
     opening_balance: parseFloat($('#f-open').value || 0),
     budget: parseFloat($('#f-budget').value || 0),
@@ -277,7 +305,7 @@ async function loadAccountPage() {
   try {
     const d = await api('/api/accounts');
     ACCOUNTS = d.accounts;
-    const filtered = q ? ACCOUNTS.filter(a => a.acc_no.includes(q) || a.name.includes(q)) : ACCOUNTS;
+    const filtered = q ? ACCOUNTS.filter(a => accountMatchesSearch(a, q)) : ACCOUNTS;
     render(filtered);
 
     if (shouldEdit) {

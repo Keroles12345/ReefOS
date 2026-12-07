@@ -428,6 +428,23 @@
 @endif
 
 
+@php
+    $tenderMethodOptions = collect($paymentMethods ?? [])->map(function ($method) {
+        $value = (string) data_get($method, 'value', data_get($method, 'code', is_scalar($method) ? $method : ''));
+        return ['value' => $value, 'label' => (string) data_get($method, 'label', data_get($method, 'name', $value))];
+    })->values();
+    $tenderCurrencyOptions = collect($currencies ?? session('currencies', []))->map(function ($currency) {
+        $id = (string) data_get($currency, 'id');
+        return [
+            'id' => $id,
+            'code' => (string) data_get($currency, 'code'),
+            'exchange_rate' => (float) data_get($currency, 'exchange_rate', 0),
+            'label' => trim((string) data_get($currency, 'name').' ('.(string) data_get($currency, 'code').')'),
+        ];
+    })->values();
+    $initialTenders = old('tenders', []);
+    $initialTenders = is_array($initialTenders) ? array_values($initialTenders) : [];
+@endphp
 <form
     id="save-operation-form"
     action="{{ route('save.operations') }}"
@@ -435,6 +452,8 @@
     class="space-y-2 p-2 sm:p-3"
 >
     @csrf
+    <input type="hidden" name="method_payment" id="method_payment" value="{{ old('method_payment', 'credit') }}">
+    <input type="hidden" name="paid" id="paid" value="{{ old('paid', 0) }}">
 
     {{-- Two-column layout so both halves of the form share the width instead of stacking --}}
     <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -577,7 +596,7 @@
                             type="number"
                             name="adults"
                             class="form-control"
-                            value="{{ old('adults', 1) }}"
+                            value="{{ old('adults', 0) }}"
                             min="0"
                         >
 
@@ -843,6 +862,12 @@
 
                 </div>
 
+                <div
+                    id="extras-total-summary"
+                    class="{{ old('enable_extras') ? '' : 'hidden' }} mt-2 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-950"
+                    aria-live="polite"
+                ></div>
+
 
                 {{-- Currency --}}
                 <div class="mt-3 border-t border-slate-200 pt-3">
@@ -864,11 +889,12 @@
                             Select Currency
                         </option>
 
-                        @foreach(session('currencies', []) as $currency)
+                        @foreach($currencies ?? session('currencies', []) as $currency)
 
                             <option
                                 value="{{ $currency['id'] }}"
                                 data-rate="{{ $currency['exchange_rate'] }}"
+                                data-symbol="{{ $currency['symbol'] ?? $currency['code'] }}"
                                 {{ (string) old(
                                     'currency_id',
                                     $currency['code'] === 'EGP'
@@ -930,6 +956,7 @@
                             class="form-control"
                             value="{{ old('price', 0) }}"
                             step="0.01"
+                            readonly
                         >
 
                     </div>
@@ -1001,41 +1028,6 @@
                     </div>
 
 
-                    {{-- Payment Method --}}
-                    <div class="md:col-span-4">
-
-                        <label
-                            class="form-label"
-                            for="method_payment"
-                        >
-                            Payment Method
-                        </label>
-
-                        <select
-                            name="method_payment"
-                            id="method_payment"
-                            class="form-select"
-                            required
-                        >
-
-                            <option
-                                value="cash"
-                                {{ old('method_payment', 'cash') === 'cash' ? 'selected' : '' }}
-                            >
-                                Cash
-                            </option>
-
-                            <option
-                                value="credit"
-                                {{ old('method_payment') === 'credit' ? 'selected' : '' }}
-                            >
-                                Credit
-                            </option>
-
-                        </select>
-
-                    </div>
-
                 </div>
 
             </div>
@@ -1075,27 +1067,27 @@
                     </div>
 
 
-                    {{-- Paid --}}
-                    <div id="paid-wrapper">
-
-                        <label class="form-label">
-                            Paid
-                        </label>
-
-                        <input
-                            type="number"
-                            id="paid"
-                            name="paid"
-                            class="form-control"
-                            value="{{ old('paid', 0) }}"
-                            step="0.01"
-                        >
-
-                    </div>
-
                 </div>
 
             </div>
+
+            <section class="mt-3 rounded-xl border border-slate-200 bg-white p-3" aria-labelledby="initial-tenders-heading">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h3 id="initial-tenders-heading" class="text-sm font-black text-slate-900">Initial payment tenders</h3>
+                        <p class="mt-1 text-xs text-slate-600">Add one row per tender. Leave the list empty to create this booking as credit/unpaid. Totals are shown separately for each currency.</p>
+                    </div>
+                    <button id="add-initial-tender" type="button" class="rounded-lg border border-cyan-700 px-3 py-2 text-xs font-bold text-cyan-800 hover:bg-cyan-50 focus:outline-none focus:ring-2 focus:ring-cyan-600" {{ $tenderMethodOptions->isEmpty() || $tenderCurrencyOptions->isEmpty() ? 'disabled' : '' }}>Add tender</button>
+                </div>
+                @if($tenderMethodOptions->isEmpty() || $tenderCurrencyOptions->isEmpty())
+                    <p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="status">Payment method and currency options have not been provided. No tender options were invented.</p>
+                @endif
+                @if($errors->has('tenders') || collect($errors->keys())->contains(fn ($key) => str_starts_with($key, 'tenders.')))
+                    <p class="mt-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm font-bold text-rose-900" role="alert">{{ $errors->first('tenders') ?: __('يرجى مراجعة صفوف التحصيل.') }}</p>
+                @endif
+                <div id="initial-tender-rows" class="mt-3 space-y-3"></div>
+                <div id="initial-tender-totals" class="mt-3 space-y-1 text-sm font-bold text-slate-700" aria-live="polite"></div>
+            </section>
 
         </div>
 
@@ -1128,6 +1120,196 @@
     </div>
 
 </form>
+
+<script>
+(() => {
+    const methods = @json($tenderMethodOptions);
+    const currencies = @json($tenderCurrencyOptions);
+    const initialTenders = @json($initialTenders);
+    const overpaymentMessage = @json(__('إجمالي الدفعات بعد تحويل العملات: :converted :currency. المتبقي على الحجز: :remaining :currency. الزيادة: :excess :currency. قلّل مبالغ دفعة واحدة أو أكثر بمقدار الزيادة على الأقل ثم أعد المحاولة.'));
+    const remainingMessage = @json(__('إجمالي الدفعات بعد التحويل: :converted :currency. المتبقي على الحجز بعد الدفع: :remaining :currency.'));
+    const rows = document.getElementById('initial-tender-rows');
+    const totals = document.getElementById('initial-tender-totals');
+    const addButton = document.getElementById('add-initial-tender');
+    if (!rows || !totals || !addButton) return;
+    let nextIndex = 0;
+    const formatMessage = (template, values) => Object.entries(values).reduce(
+        (message, [key, value]) => message.split(`:${key}`).join(value),
+        template,
+    );
+
+    function makeSelect(field, labelText, options, selected, index) {
+        const wrapper = document.createElement('div');
+        const id = `initial-tender-${index}-${field}`;
+        const label = document.createElement('label');
+        label.htmlFor = id;
+        label.className = 'form-label';
+        label.textContent = labelText;
+        const select = document.createElement('select');
+        select.id = id;
+        select.name = `tenders[${index}][${field}]`;
+        select.required = true;
+        select.className = 'form-select';
+        const placeholder = new Option(field === 'payment_method' ? 'Select method' : 'Select currency', '');
+        select.add(placeholder);
+        options.forEach(option => select.add(new Option(option.label, field === 'payment_method' ? option.value : option.id)));
+        select.value = String(selected || '');
+        select.addEventListener('change', updateTotals);
+        wrapper.append(label, select);
+        return wrapper;
+    }
+
+    function addRow(tender) {
+        const index = nextIndex++;
+        const row = document.createElement('fieldset');
+        row.className = 'grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3';
+        const legend = document.createElement('legend');
+        legend.className = 'px-1 text-xs font-bold text-slate-600';
+        legend.textContent = `Tender ${index + 1}`;
+        row.append(legend);
+        row.append(makeSelect('payment_method', 'Payment method', methods, tender.payment_method, index));
+        row.append(makeSelect('currency_id', 'Tender currency', currencies, tender.currency_id, index));
+
+        const amountWrap = document.createElement('div');
+        const amountId = `initial-tender-${index}-amount`;
+        const amountLabel = document.createElement('label');
+        amountLabel.htmlFor = amountId;
+        amountLabel.className = 'form-label';
+        amountLabel.textContent = 'Amount';
+        const amount = document.createElement('input');
+        amount.id = amountId;
+        amount.type = 'number';
+        amount.name = `tenders[${index}][amount]`;
+        amount.min = '0.01';
+        amount.step = '0.01';
+        amount.required = true;
+        amount.value = tender.amount || '';
+        amount.className = 'form-control';
+        amount.addEventListener('input', updateTotals);
+        amountWrap.append(amountLabel, amount);
+        row.append(amountWrap);
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'justify-self-start rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-800 hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-rose-600 sm:col-span-3';
+        remove.textContent = 'Remove tender';
+        remove.addEventListener('click', () => { row.remove(); updateTotals(); });
+        row.append(remove);
+        rows.append(row);
+        updateTotals();
+    }
+
+    function updateTotals() {
+        const sums = new Map();
+        const tenderRows = Array.from(rows.querySelectorAll('fieldset'));
+        const roundMoney = value => Math.round((value + Number.EPSILON) * 100) / 100;
+        let convertedBookingTotal = 0;
+        let hasIncompleteTender = false;
+        let hasInvalidRate = false;
+        const totalElement = document.getElementById('total');
+        const bookingNativeTotal = Number.parseFloat((totalElement?.textContent || '').replace(/,/g, '').trim());
+        const bookingCurrencySelect = document.getElementById('currency_id');
+        const bookingCurrency = bookingCurrencySelect?.selectedOptions[0];
+        const bookingCurrencyRate = Number(bookingCurrency?.dataset.rate);
+        const bookingTotalEgp = roundMoney(bookingNativeTotal * bookingCurrencyRate);
+        const bookingRate = bookingTotalEgp / bookingNativeTotal;
+        const hasInvalidBookingRate = !Number.isFinite(bookingNativeTotal)
+            || bookingNativeTotal <= 0
+            || !Number.isFinite(bookingCurrencyRate)
+            || bookingCurrencyRate <= 0
+            || bookingTotalEgp <= 0;
+        tenderRows.forEach(row => {
+            const methodSelect = row.querySelector('select[name$="[payment_method]"]');
+            const currencySelect = row.querySelector('select[name$="[currency_id]"]');
+            const amountInput = row.querySelector('input[type="number"]');
+            const rawAmount = amountInput?.value.trim() || '';
+            const amount = Number(rawAmount);
+            if (!methodSelect?.value
+                || !currencySelect?.value
+                || !rawAmount
+                || !Number.isFinite(amount)
+                || amount <= 0) {
+                hasIncompleteTender = true;
+                return;
+            }
+            const selected = currencySelect.options[currencySelect.selectedIndex];
+            const label = selected ? selected.textContent : currencySelect.value;
+            sums.set(label, (sums.get(label) || 0) + amount);
+            const currency = currencies.find(option => String(option.id) === String(currencySelect.value));
+            const rate = Number(currency?.exchange_rate);
+            if (!Number.isFinite(rate) || rate <= 0) {
+                hasInvalidRate = true;
+                return;
+            }
+            if (!hasInvalidBookingRate) {
+                const tenderAmount = roundMoney(amount);
+                convertedBookingTotal += roundMoney((tenderAmount * rate) / bookingRate);
+            }
+        });
+        totals.replaceChildren();
+        if (!tenderRows.length) {
+            const empty = document.createElement('p');
+            empty.textContent = 'No tenders entered — booking will be unpaid/credit.';
+            totals.append(empty);
+            return;
+        }
+        sums.forEach((amount, currency) => {
+            const line = document.createElement('p');
+            line.textContent = `${currency}: ${amount.toFixed(2)}`;
+            totals.append(line);
+        });
+        if (hasIncompleteTender) {
+            const warning = document.createElement('p');
+            warning.className = 'mt-2 text-amber-800';
+            warning.textContent = 'Complete the payment method, currency, and amount for each tender row.';
+            totals.append(warning);
+            return;
+        }
+        if (hasInvalidRate || hasInvalidBookingRate) {
+            const warning = document.createElement('p');
+            warning.className = 'mt-2 text-rose-800';
+            warning.textContent = 'Cannot calculate the payment total because the booking total or a currency exchange rate is invalid.';
+            totals.append(warning);
+            return;
+        }
+        convertedBookingTotal = roundMoney(convertedBookingTotal);
+        const remainingBookingAmount = bookingNativeTotal - convertedBookingTotal;
+        const bookingCurrencyLabel = bookingCurrency?.textContent.trim() || 'booking currency';
+        const isOverpayment = remainingBookingAmount < -0.001;
+        const balanceLine = document.createElement('p');
+        balanceLine.className = isOverpayment
+            ? 'mt-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm font-bold text-rose-900'
+            : 'mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-900';
+        balanceLine.setAttribute('role', isOverpayment ? 'alert' : 'status');
+        balanceLine.textContent = isOverpayment
+            ? formatMessage(overpaymentMessage, {
+                converted: convertedBookingTotal.toFixed(2),
+                currency: bookingCurrencyLabel,
+                remaining: bookingNativeTotal.toFixed(2),
+                excess: Math.abs(remainingBookingAmount).toFixed(2),
+            })
+            : formatMessage(remainingMessage, {
+                converted: convertedBookingTotal.toFixed(2),
+                currency: bookingCurrencyLabel,
+                remaining: Math.max(0, remainingBookingAmount).toFixed(2),
+            });
+        totals.append(balanceLine);
+    }
+
+    addButton.addEventListener('click', () => addRow({}));
+    initialTenders.forEach(tender => addRow(tender || {}));
+    updateTotals();
+    const bookingTotal = document.getElementById('total');
+    if (bookingTotal) {
+        new MutationObserver(updateTotals).observe(bookingTotal, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+        });
+    }
+    document.getElementById('currency_id')?.addEventListener('change', updateTotals);
+})();
+</script>
 
             <form id="cancel-operation-form" action="{{ route('cancel.operations') }}" method="POST" class="hidden">
                 @csrf
@@ -1168,6 +1350,7 @@
 
         const enableExtras = document.getElementById('enableExtras');
         const extrasContainer = document.getElementById('extrasContainer');
+        const extrasTotalSummary = document.getElementById('extras-total-summary');
         const extraAmount = document.getElementById('extra');
         const currencySelect = document.getElementById('currency_id');
         const guestInputs = ['adults', 'children', 'info']
@@ -1184,13 +1367,44 @@
                 ? currencySelect.selectedOptions[0]
                 : null;
             const exchangeRate = Number(selectedCurrency?.dataset.rate) || 1;
-            const amount = Array.from(document.querySelectorAll('.extra-checkbox:checked'))
-                .reduce((total, checkbox) => {
-                    const unitPrice = Number(checkbox.dataset.extra) / exchangeRate;
-                    return total + Math.round(unitPrice * 100) / 100 * guestCount;
-                }, 0);
+            const currencySymbol = selectedCurrency?.dataset.symbol
+                || selectedCurrency?.textContent.trim()
+                || '';
+            const checkedExtras = Array.from(
+                document.querySelectorAll('.extra-checkbox:checked')
+            );
+            const amount = checkedExtras.reduce((total, checkbox) => {
+                const unitPrice = Math.round(
+                    (Number(checkbox.dataset.extra) / exchangeRate) * 100
+                ) / 100;
+                return total + Math.round(unitPrice * guestCount * 100) / 100;
+            }, 0);
 
             extraAmount.value = amount.toFixed(2);
+            if (extrasTotalSummary) {
+                extrasTotalSummary.replaceChildren();
+
+                const heading = document.createElement('p');
+                heading.className = 'font-bold';
+                heading.textContent = `إجمالي الإضافات: ${amount.toFixed(2)} ${currencySymbol}`;
+                extrasTotalSummary.append(heading);
+
+                checkedExtras.forEach(checkbox => {
+                    const unitPrice = Math.round(
+                        (Number(checkbox.dataset.extra) / exchangeRate) * 100
+                    ) / 100;
+                    const lineTotal = Math.round(unitPrice * guestCount * 100) / 100;
+                    const extraName = checkbox.closest('label')
+                        ?.querySelector('p')
+                        ?.textContent
+                        ?.trim() || '';
+                    const line = document.createElement('p');
+                    line.textContent = `${extraName}: ${unitPrice.toFixed(2)} × ${guestCount} = ${lineTotal.toFixed(2)} ${currencySymbol}`;
+                    extrasTotalSummary.append(line);
+                });
+            }
+
+            window.calculateTotal?.();
         }
 
         guestInputs.forEach(input => input?.addEventListener('input', updateExtraAmount));
@@ -1207,13 +1421,19 @@
                 if (enableExtras.checked) {
 
                     extrasContainer.classList.remove('hidden');
+                    extrasTotalSummary?.classList.remove('hidden');
 
                 } else {
 
                     extrasContainer.classList.add('hidden');
+                    extrasTotalSummary?.classList.add('hidden');
+                    document.querySelectorAll('.extra-checkbox').forEach(checkbox => {
+                        checkbox.checked = false;
+                    });
 
                 }
 
+                updateExtraAmount();
             }
 
             enableExtras.addEventListener('change', toggleExtras);
@@ -1282,7 +1502,7 @@
                         selectedHotel.dataset.hotelId || '';
 
                     pickupTime.value =
-                        selectedHotel.dataset.pickupTime || '';
+                        selectedHotel.dataset.pickupTime?.slice(0, 5) || '';
 
                 } else {
 
@@ -1312,7 +1532,7 @@
 
 <script>
     window.bookingPrices = @json($bookingPrices);
-    window.currencies = @json(session('currencies', []));
+    window.currencies = @json($currencies);
     window.companyPricesUrl = @json(route('company.prices'));
     console.log('BOOKING PRICES:', window.bookingPrices);
 </script>

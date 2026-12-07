@@ -38,6 +38,9 @@
     <article class="grid gap-4 p-4 transition-colors hover:bg-slate-50/80 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" data-booking-row>
         <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
+                @if($canViewTickets && $ticketId)
+                    <input type="checkbox" form="bulk-ticket-print-form" name="ticket_ids[]" value="{{ data_get($booking, 'id') }}" data-print-ticket aria-label="{{ __('تحديد تذكرة الحجز') }} {{ data_get($booking, 'booking_id', '') }}" class="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600">
+                @endif
                 <h3 class="text-base font-extrabold tracking-tight text-slate-900">{{ data_get($booking, 'booking_id', '—') }}</h3>
                 <span class="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold {{ $bookingStatusStyles[$bookingStatus] ?? 'border-slate-200 bg-slate-50 text-slate-700' }}">
                     {{ $bookingStatusLabels[$bookingStatus] ?? ($bookingStatus ?: '—') }}

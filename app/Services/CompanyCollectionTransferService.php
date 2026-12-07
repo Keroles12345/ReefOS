@@ -6,6 +6,7 @@ use App\Support\TenantContext;
 use App\Support\TenantDatabase;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class CompanyCollectionTransferService
@@ -20,6 +21,15 @@ class CompanyCollectionTransferService
         $tenantId = TenantContext::id();
         if ($tenantId === null) {
             abort(403);
+        }
+        if (empty($data['currency_id'])) {
+            $egpCurrencyId = DB::table('currencies')->where('code', 'EGP')->value('id');
+            if (! $egpCurrencyId) {
+                throw ValidationException::withMessages([
+                    'currency_id' => 'عملة EGP غير معرفة في النظام.',
+                ]);
+            }
+            $data['currency_id'] = (int) $egpCurrencyId;
         }
 
         if (! $this->balances->schemaReady()) {
@@ -72,13 +82,42 @@ class CompanyCollectionTransferService
                     ]);
                 }
 
-                $availableCents = $this->amountToCents($balance['remaining_balance']);
-                if ($amountCents <= 0 || $amountCents > $availableCents) {
+                $currencyQuery = TenantDatabase::table('currencies')
+                    ->where('id', $data['currency_id']);
+                if (Schema::hasColumn('currencies', 'is_active')) {
+                    $currencyQuery->where('is_active', true);
+                }
+                $currencyColumns = ['id', 'code'];
+                if (Schema::hasColumn('currencies', 'exchange_rate')) {
+                    $currencyColumns[] = 'exchange_rate';
+                }
+                $currency = $currencyQuery->first($currencyColumns);
+                if (! $currency) {
                     throw ValidationException::withMessages([
-                        'amount' => 'المبلغ أكبر من رصيد 1201 المثبت والمتاح للتحصيل ('
-                            .$this->money($availableCents).' جنيه).',
+                        'currency_id' => 'اختر عملة نشطة ومحددة للشركة.',
                     ]);
                 }
+                $currencyBalance = collect($balance['currency_balances'])->first(
+                    fn ($row): bool => (int) $row['currency_id'] === (int) $currency->id,
+                );
+                $availableCents = $currencyBalance
+                    ? $this->amountToCents($currencyBalance['remaining_native'])
+                    : 0;
+                if ($amountCents <= 0 || $amountCents > $availableCents) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'المبلغ أكبر من رصيد الشركة المتاح بهذه العملة ('
+                            .$this->money($availableCents).' '.(string) $currency->code.')',
+                    ]);
+                }
+
+                $rate = (string) $currency->code === 'EGP'
+                    ? 1.0
+                    : $this->activeExchangeRate(
+                        (int) $currency->id,
+                        (float) ($currency->exchange_rate ?? 0),
+                    );
+                $baseAmountCents = (int) round($amountCents * $rate);
+                $baseAmount = $this->money($baseAmountCents);
 
                 $now = now();
                 $amount = $this->money($amountCents);
@@ -101,7 +140,7 @@ class CompanyCollectionTransferService
                         'tenant_id' => $tenantId,
                         'entry_id' => $entryId,
                         'account_id' => $destination->id,
-                        'debit' => $amount,
+                        'debit' => $baseAmount,
                         'credit' => 0,
                     ],
                     [
@@ -109,7 +148,7 @@ class CompanyCollectionTransferService
                         'entry_id' => $entryId,
                         'account_id' => $balance['receivable_account_id'],
                         'debit' => 0,
-                        'credit' => $amount,
+                        'credit' => $baseAmount,
                     ],
                 ]);
 
@@ -122,7 +161,7 @@ class CompanyCollectionTransferService
                     'request_key' => $data['request_key'],
                     'received_by' => auth()->id(),
                     'journal_entry_id' => $entryId,
-                    'currency_id' => $balance['currency_id'],
+                    'currency_id' => (int) $currency->id,
                     'source_account_id' => $balance['receivable_account_id'],
                     'destination_account_id' => $destination->id,
                     'reference_number' => $data['reference_number'] ?? null,
@@ -135,7 +174,7 @@ class CompanyCollectionTransferService
                     'tenant_id' => $tenantId,
                     'user' => auth()->user()?->name,
                     'action' => 'تسجيل تحصيل عام من شركة',
-                    'details' => $company->name.' — '.$amount.' EGP — '.$movementNo,
+                    'details' => $company->name.' — '.$amount.' '.(string) $currency->code.' ('.$baseAmount.' EGP) — '.$movementNo,
                     'at' => $now,
                 ]);
 
@@ -183,10 +222,10 @@ class CompanyCollectionTransferService
         $sameRequest = (int) $existing->company_id === (int) $data['company_id']
             && (int) ($existing->destination_account_id ?? 0) === (int) $data['destination_account_id']
             && $this->amountToCents($existing->amount) === $this->amountToCents($data['amount'])
+            && (int) ($existing->currency_id ?? 0) === (int) $data['currency_id']
             && $existing->deposit_date === $data['deposit_date']
             && ($existing->reference_number ?? null) === ($data['reference_number'] ?? null)
             && ($existing->notes ?? null) === ($data['notes'] ?? null);
-        $currencyId = DB::table('currencies')->where('code', 'EGP')->value('id');
         $sourceAccount = $existing->source_account_id
             ? TenantDatabase::table('accounts')->where('id', $existing->source_account_id)->first()
             : null;
@@ -205,20 +244,31 @@ class CompanyCollectionTransferService
                 ->get()
             : collect();
         $amountCents = $this->amountToCents($existing->amount);
+        $currencyColumns = ['id', 'code'];
+        if (Schema::hasColumn('currencies', 'exchange_rate')) {
+            $currencyColumns[] = 'exchange_rate';
+        }
+        $currency = TenantDatabase::table('currencies')
+            ->where('id', $existing->currency_id)
+            ->first($currencyColumns);
+        $rate = $currency && (string) $currency->code !== 'EGP'
+            ? $this->activeExchangeRate((int) $currency->id, (float) ($currency->exchange_rate ?? 0))
+            : 1.0;
+        $baseAmountCents = (int) round($amountCents * $rate);
         $journalMatches = $lines->count() === 2
             && $lines->contains(fn ($line): bool => (int) $line->tenant_id === $tenantId
                 && (int) $line->account_id === (int) $existing->destination_account_id
-                && $this->amountToCents($line->debit) === $amountCents
+                && $this->amountToCents($line->debit) === $baseAmountCents
                 && $this->amountToCents($line->credit) === 0)
             && $lines->contains(fn ($line): bool => (int) $line->tenant_id === $tenantId
                 && (int) $line->account_id === (int) $existing->source_account_id
                 && $this->amountToCents($line->debit) === 0
-                && $this->amountToCents($line->credit) === $amountCents);
+                && $this->amountToCents($line->credit) === $baseAmountCents);
 
         if (! $sameRequest
             || ! $entryPosted
             || ! $journalMatches
-            || (int) ($existing->currency_id ?? 0) !== (int) $currencyId
+            || ! $currency
             || ! $sourceAccount
             || (int) $sourceAccount->tenant_id !== $tenantId
             || $sourceAccount->acc_no !== '1201'
@@ -237,6 +287,20 @@ class CompanyCollectionTransferService
             'journal_entry_id' => (int) $existing->journal_entry_id,
             'replayed' => true,
         ];
+    }
+
+    private function activeExchangeRate(int $currencyId, float $fallbackRate): float
+    {
+        if (Schema::hasTable('tenant_currency_rates')) {
+            $override = TenantDatabase::table('tenant_currency_rates')
+                ->where('currency_id', $currencyId)
+                ->value('exchange_rate');
+            if ($override !== null) {
+                $fallbackRate = (float) $override;
+            }
+        }
+
+        return is_finite($fallbackRate) && $fallbackRate > 0 ? $fallbackRate : 1.0;
     }
 
     private function amountToCents(mixed $amount): int

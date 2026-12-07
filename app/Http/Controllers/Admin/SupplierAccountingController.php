@@ -33,6 +33,7 @@ class SupplierAccountingController extends Controller
         $data = $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
+            'currency_code' => ['nullable', 'in:EGP,EUR,GBP,USD'],
         ]);
         if (! empty($data['from']) && ! empty($data['to']) && $data['from'] > $data['to']) {
             throw ValidationException::withMessages(['to' => 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية.']);
@@ -58,6 +59,14 @@ class SupplierAccountingController extends Controller
             })
             ->leftJoin('currencies as currency', 'currency.id', '=', 'st.currency_id')
             ->where('st.supplier_id', $supplier->id)
+            ->when(! empty($data['currency_code']), function ($query) use ($data): void {
+                $query->whereExists(function ($currency) use ($data): void {
+                    $currency->selectRaw('1')
+                        ->from('currencies')
+                        ->whereColumn('currencies.id', 'st.currency_id')
+                        ->where('currencies.code', $data['currency_code']);
+                });
+            })
             ->when(! empty($data['from']), fn ($query) => $query->where('je.entry_date', '>=', $data['from']))
             ->when(! empty($data['to']), fn ($query) => $query->where('je.entry_date', '<=', $data['to']));
         $transactionColumns = [
@@ -120,12 +129,27 @@ class SupplierAccountingController extends Controller
                 'reverse_request_key' => (string) Str::uuid(),
             ]);
         });
+        if (! empty($data['currency_code'])) {
+            $rows = $rows->filter(fn (array $row): bool =>
+                $row['transaction'] !== null
+                && (string) $row['transaction']->currency_code === $data['currency_code']
+            )->values();
+        }
         $statement = [
             'opening' => round(-1 * (float) $ledger['opening'], 2),
             'debit' => $ledger['totals']['debit'],
             'credit' => $ledger['totals']['credit'],
             'closing' => round(-1 * (float) $ledger['totals']['balance'], 2),
         ];
+        if (! empty($data['currency_code'])) {
+            $lastRow = $rows->last();
+            $statement = [
+                'opening' => 0.0,
+                'debit' => round((float) $rows->sum('debit'), 2),
+                'credit' => round((float) $rows->sum('credit'), 2),
+                'closing' => $lastRow ? round((float) $lastRow['payable_balance'], 2) : 0.0,
+            ];
+        }
 
         return view('admin.pages.supplier-statement', $this->pageData([
             'supplier' => $supplier,
@@ -134,6 +158,8 @@ class SupplierAccountingController extends Controller
             'statement' => $statement,
             'from' => $data['from'] ?? '',
             'to' => $data['to'] ?? '',
+            'currencyCode' => $data['currency_code'] ?? '',
+            'currencies' => $this->standardCurrencies(),
         ]));
     }
 
@@ -144,6 +170,7 @@ class SupplierAccountingController extends Controller
         $data = $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
+            'currency_code' => ['nullable', 'in:EGP,EUR,GBP,USD'],
         ]);
         if (! empty($data['from']) && ! empty($data['to']) && $data['from'] > $data['to']) {
             throw ValidationException::withMessages(['to' => 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية.']);
@@ -183,7 +210,7 @@ class SupplierAccountingController extends Controller
             ->where('acc_no', 'not like', 'EMP-%')
             ->when($type === 'payment', fn ($query) => $query->where('is_cashbox', true))
             ->orderBy('acc_no')
-            ->get(['id', 'acc_no', 'name', 'type']);
+            ->get(['id', 'acc_no', 'name', 'type', 'currency_id']);
         $regions = TenantDatabase::table('regions')->where('is_active', true)->orderBy('name')->pluck('name');
 
         return view('admin.pages.supplier-transaction', $this->pageData([
@@ -193,6 +220,7 @@ class SupplierAccountingController extends Controller
             'regions' => $regions,
             'currentPayable' => $this->accounting->postedPayableCents((int) $account->id) / 100,
             'requestKey' => (string) Str::uuid(),
+            'currencies' => $this->standardCurrencies(),
         ]));
     }
 
@@ -202,7 +230,7 @@ class SupplierAccountingController extends Controller
         $data = $request->validate([
             'amount' => ['required', 'regex:/^\d{1,13}(?:\.\d{1,2})?$/D'],
             'transaction_date' => ['required', 'date_format:Y-m-d'],
-            'currency_code' => ['required', 'in:EGP'],
+            'currency_code' => ['required', 'in:EGP,EUR,GBP,USD'],
             'counterpart_account_id' => ['required', 'integer'],
             'reference_number' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -257,6 +285,29 @@ class SupplierAccountingController extends Controller
             'companyName' => $settings->get('company_name', 'النظام المحاسبي المتكامل'),
             'roleName' => 'مدير النظام',
         ];
+    }
+
+    private function standardCurrencies()
+    {
+        if (! Schema::hasTable('currencies')) {
+            return collect();
+        }
+        $columns = ['id', 'code'];
+        if (Schema::hasColumn('currencies', 'name')) {
+            $columns[] = 'name';
+        }
+        if (Schema::hasColumn('currencies', 'symbol')) {
+            $columns[] = 'symbol';
+        }
+        $query = TenantDatabase::table('currencies')
+            ->whereIn('code', ['EGP', 'EUR', 'GBP', 'USD']);
+        if (Schema::hasColumn('currencies', 'is_active')) {
+            $query->where('is_active', true);
+        }
+
+        return $query
+            ->orderByRaw("CASE code WHEN 'EGP' THEN 1 WHEN 'EUR' THEN 2 WHEN 'GBP' THEN 3 WHEN 'USD' THEN 4 ELSE 5 END")
+            ->get($columns);
     }
 
     private function assertSupplierTenant(Supplier $supplier): void

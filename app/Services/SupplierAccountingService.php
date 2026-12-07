@@ -192,13 +192,24 @@ class SupplierAccountingService
                 }
                 $supplierAccount = $this->ensureAccountForSupplier($lockedSupplier);
                 $amountCents = $this->amountToCents($data['amount']);
-                if ($amountCents <= 0 || ($data['currency_code'] ?? null) !== 'EGP') {
+                $currencyCode = strtoupper((string) ($data['currency_code'] ?? ''));
+                if ($amountCents <= 0 || ! in_array($currencyCode, ['EGP', 'EUR', 'GBP', 'USD'], true)) {
                     throw ValidationException::withMessages([
-                        'amount' => 'يجب أن يكون مبلغ الحركة موجبًا وبعملة EGP فقط.',
+                        'amount' => 'يجب أن يكون مبلغ الحركة موجبًا وواحدة من العملات EGP أو EUR أو GBP أو USD.',
                     ]);
                 }
                 $counterpart = $this->counterpartAccount($type, $data, $tenantId);
-                $currency = $this->egpCurrency();
+                $currency = $this->activeCurrency($currencyCode);
+                if (! $this->accountMatchesCurrency($counterpart, $currencyCode, (int) $currency->id)) {
+                    throw ValidationException::withMessages([
+                        'counterpart_account_id' => 'الحساب المقابل لا يطابق عملة الحركة.',
+                    ]);
+                }
+                $exchangeRate = $currencyCode === 'EGP'
+                    ? 1.0
+                    : $this->currencyExchangeRate((int) $currency->id);
+                $baseAmountCents = (int) round($amountCents * $exchangeRate);
+                $baseAmount = $this->money($baseAmountCents);
                 if (! TenantDatabase::table('regions')
                     ->where('name', $data['region'])
                     ->where('is_active', true)
@@ -244,7 +255,7 @@ class SupplierAccountingService
                     'date' => $data['transaction_date'],
                     'amount_cents' => $amountCents,
                     'counterpart_account_id' => (int) $counterpart->id,
-                    'currency_code' => 'EGP',
+                    'currency_code' => $currencyCode,
                     'reference_number' => $reference,
                     'notes' => $data['notes'] ?? null,
                     'region' => $data['region'],
@@ -274,9 +285,17 @@ class SupplierAccountingService
                     $type,
                     (int) $supplierAccount->id,
                     (int) $counterpart->id,
-                    $amount,
+                    $baseAmount,
                     $data['direction'] ?? null,
                 ));
+                if (Schema::hasColumn('journal_lines', 'currency_id')
+                    && Schema::hasColumn('journal_lines', 'currency_amount')) {
+                    $journalLines = array_map(fn (array $line): array => $line + [
+                        'currency_id' => (int) $currency->id,
+                        'currency_amount' => $amount,
+                        'exchange_rate' => $exchangeRate,
+                    ], $journalLines);
+                }
                 TenantDatabase::table('journal_lines')->insert($journalLines);
 
                 $transactionId = TenantDatabase::table('supplier_transactions')->insertGetId([
@@ -300,7 +319,7 @@ class SupplierAccountingService
                     'tenant_id' => $tenantId,
                     'user' => auth()->user()?->name,
                     'action' => 'ترحيل حركة مورد',
-                    'details' => $lockedSupplier->name.' — '.$amount.' EGP — '.$movementNo,
+                    'details' => $lockedSupplier->name.' — '.$amount.' '.$currencyCode.' — '.$movementNo,
                     'at' => $now,
                 ]);
 
@@ -641,7 +660,11 @@ class SupplierAccountingService
                 }
             }
 
-            $currency = $this->egpCurrency();
+            $currency = TenantDatabase::table('currencies')
+                ->where('id', $original->currency_id)
+                ->where('is_active', true)
+                ->first();
+            abort_unless($currency, 422, 'عملة الحركة الأصلية غير مفعلة.');
             $requestHash = hash('sha256', json_encode([
                 'transaction_id' => $transactionId,
                 'date' => $data['transaction_date'],
@@ -844,12 +867,52 @@ class SupplierAccountingService
 
     private function egpCurrency(): object
     {
-        $currency = DB::table('currencies')->where('code', 'EGP')->where('is_active', true)->first();
+        return $this->activeCurrency('EGP');
+    }
+
+    private function activeCurrency(string $currencyCode): object
+    {
+        $currency = DB::table('currencies')
+            ->where('code', strtoupper($currencyCode))
+            ->where('is_active', true)
+            ->first();
         if (! $currency) {
-            throw ValidationException::withMessages(['currency_code' => 'عملة EGP غير مفعّلة في إعدادات النظام.']);
+            throw ValidationException::withMessages([
+                'currency_code' => 'عملة '.$currencyCode.' غير مفعلة في إعدادات النظام.',
+            ]);
         }
 
         return $currency;
+    }
+
+    private function accountMatchesCurrency(object $account, string $currencyCode, int $currencyId): bool
+    {
+        if (! Schema::hasColumn('accounts', 'currency_id')) {
+            return $currencyCode === 'EGP';
+        }
+
+        return $account->currency_id === null
+            ? $currencyCode === 'EGP'
+            : (int) $account->currency_id === $currencyId;
+    }
+
+    private function currencyExchangeRate(int $currencyId): float
+    {
+        if (Schema::hasTable('tenant_currency_rates')) {
+            $override = DB::table('tenant_currency_rates')
+                ->where('tenant_id', TenantContext::id())
+                ->where('currency_id', $currencyId)
+                ->value('exchange_rate');
+            if ($override !== null) {
+                $rate = (float) $override;
+                if (is_finite($rate) && $rate > 0) {
+                    return $rate;
+                }
+            }
+        }
+
+        $rate = (float) DB::table('currencies')->where('id', $currencyId)->value('exchange_rate');
+        return is_finite($rate) && $rate > 0 ? $rate : 1.0;
     }
 
     private function description(string $type, Supplier $supplier, array $data): string
@@ -868,7 +931,9 @@ class SupplierAccountingService
     {
         $account = $this->ensureAccountForSupplier($supplier);
         $counterpart = $this->counterpartAccount($type, $data, $tenantId);
-        $egpCurrencyId = (int) DB::table('currencies')->where('code', 'EGP')->where('is_active', true)->value('id');
+        $currencyCode = strtoupper((string) ($data['currency_code'] ?? ''));
+        $currency = $this->activeCurrency($currencyCode);
+        $currencyId = (int) $currency->id;
         $amountCents = $this->amountToCents($data['amount']);
         $expectedHash = hash('sha256', json_encode([
             'supplier_id' => (int) $supplier->id,
@@ -876,7 +941,7 @@ class SupplierAccountingService
             'date' => $data['transaction_date'],
             'amount_cents' => $amountCents,
             'counterpart_account_id' => (int) $data['counterpart_account_id'],
-            'currency_code' => 'EGP',
+            'currency_code' => $currencyCode,
             'reference_number' => $data['reference_number'] ?? null,
             'notes' => $data['notes'] ?? null,
             'region' => $data['region'],
@@ -889,17 +954,22 @@ class SupplierAccountingService
             || (int) $existing->supplier_id !== (int) $supplier->id
             || $existing->transaction_type !== $type
             || $amountCents <= 0
-            || ($data['currency_code'] ?? null) !== 'EGP'
+            || ! in_array($currencyCode, ['EGP', 'EUR', 'GBP', 'USD'], true)
             || ! $entryPosted
-            || (int) $existing->currency_id !== $egpCurrencyId
+            || (int) $existing->currency_id !== $currencyId
             || ! $counterpart
             || (int) $counterpart->tenant_id !== $tenantId
+            || ! $this->accountMatchesCurrency($counterpart, $currencyCode, $currencyId)
             || ! $this->linesMatch(
                 $lines,
                 $type,
                 (int) $account->id,
                 (int) $counterpart->id,
-                $this->money($this->amountToCents($data['amount'])),
+                $this->money((int) round($amountCents * (
+                    $currencyCode === 'EGP'
+                        ? 1.0
+                        : $this->currencyExchangeRate($currencyId)
+                ))),
                 $data['direction'] ?? null,
             )) {
             throw ValidationException::withMessages(['request_key' => 'مفتاح الطلب مستخدم بالفعل أو أن القيد المرتبط به غير مكتمل.']);

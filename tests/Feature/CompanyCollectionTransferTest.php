@@ -417,7 +417,114 @@ class CompanyCollectionTransferTest extends TestCase
         $this->assertSame(1, $summary['exclusions']['cancelled']);
         $this->assertSame(2, $summary['exclusions']['unposted']);
         $this->assertSame(2, $summary['exclusions']['refunded_or_refund_pending']);
-        $this->assertSame(1, $summary['exclusions']['unsupported_currency']);
+        $this->assertSame(0, $summary['exclusions']['unsupported_currency']);
+    }
+
+    public function test_posted_pending_and_partial_foreign_bookings_are_grouped_by_currency(): void
+    {
+        [, $tenantId, $companyId] = $this->createAdminAndCompany();
+        DB::table('currencies')->insert(['code' => 'EGP', 'symbol' => 'ج.م']);
+        $eurId = DB::table('currencies')->insertGetId(['code' => 'EUR', 'symbol' => '€']);
+        $usdId = DB::table('currencies')->insertGetId(['code' => 'USD', 'symbol' => '$']);
+        foreach ([['acc_no' => '1201', 'name' => 'العملاء', 'type' => 'أصول'], ['acc_no' => '4101', 'name' => 'إيرادات', 'type' => 'إيرادات']] as $account) {
+            DB::table('accounts')->insert([
+                'tenant_id' => $tenantId,
+                'acc_no' => $account['acc_no'],
+                'name' => $account['name'],
+                'type' => $account['type'],
+                'opening_balance' => 0,
+                'budget' => 0,
+                'is_cashbox' => false,
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+        $receivableId = (int) DB::table('accounts')
+            ->where('tenant_id', $tenantId)
+            ->where('acc_no', '1201')
+            ->value('id');
+        $revenueId = (int) DB::table('accounts')
+            ->where('tenant_id', $tenantId)
+            ->where('acc_no', '4101')
+            ->value('id');
+
+        foreach ([[
+            'booking_id' => 'EUR-PENDING',
+            'currency_id' => $eurId,
+            'booking_status' => 'pending',
+            'status_payment' => 'unpaid',
+            'amount_total' => '10.00',
+            'amount_paid' => '0.00',
+            'amount_remaining' => '10.00',
+            'totalamount' => '500.00',
+        ], [
+            'booking_id' => 'USD-PARTIAL',
+            'currency_id' => $usdId,
+            'booking_status' => 'confirmed',
+            'status_payment' => 'partial',
+            'amount_total' => '20.00',
+            'amount_paid' => '5.00',
+            'amount_remaining' => '15.00',
+            'totalamount' => '1040.00',
+        ]] as $booking) {
+            $operationId = DB::table('operations')->insertGetId([
+                'tenant_id' => $tenantId,
+                'booking_id' => $booking['booking_id'],
+                'id_company' => $companyId,
+                'id_currency' => $booking['currency_id'],
+                'trip_date' => '2026-11-30',
+                'status' => 'complete',
+                'booking_status' => $booking['booking_status'],
+                'status_payment' => $booking['status_payment'],
+                'amount_total' => $booking['amount_total'],
+                'amount_paid' => $booking['amount_paid'],
+                'amount_remaining' => $booking['amount_remaining'],
+                'totalamount' => $booking['totalamount'],
+                'adults' => 1,
+                'children' => 0,
+                'infants' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $entryId = DB::table('journal_entries')->insertGetId([
+                'tenant_id' => $tenantId,
+                'movement_no' => 'OPS-'.$operationId,
+                'entry_date' => '2026-11-30',
+                'description' => 'Foreign booking',
+                'region' => 'Settlement region',
+                'status' => 'posted',
+                'entry_type' => 'عادي',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            DB::table('journal_lines')->insert([
+                [
+                    'tenant_id' => $tenantId,
+                    'entry_id' => $entryId,
+                    'account_id' => $receivableId,
+                    'debit' => $booking['totalamount'],
+                    'credit' => 0,
+                ],
+                [
+                    'tenant_id' => $tenantId,
+                    'entry_id' => $entryId,
+                    'account_id' => $revenueId,
+                    'debit' => 0,
+                    'credit' => $booking['totalamount'],
+                ],
+            ]);
+            DB::table('operations')->where('id', $operationId)->update(['accounting_entry_id' => $entryId]);
+        }
+
+        TenantContext::initialize($tenantId);
+        $summary = app(\App\Services\CompanyCollectionBalanceService::class)->forCompany($companyId);
+        $balances = collect($summary['currency_balances'])->keyBy('currency_code');
+
+        $this->assertSame('500.00', $balances['EUR']['egp_equivalent']);
+        $this->assertSame('780.00', $balances['USD']['egp_equivalent']);
+        $this->assertSame('1280.00', $summary['opening_balance']);
+        $this->assertSame(2, $summary['eligible_bookings']);
     }
 
     public function test_non_egp_posting_cannot_be_collected_as_egp(): void
@@ -481,6 +588,79 @@ class CompanyCollectionTransferTest extends TestCase
             ->post(route('accounting.company-statements.transfer'), $this->transferPayload($companyId, $regionName, '1.00'))
             ->assertSessionHasErrors('amount');
         $this->assertSame(0, DB::table('company_collection_deposits')->where('source_account_id', $receivableId)->count());
+    }
+
+    public function test_foreign_currency_collection_credit_is_attributed_to_collection(): void
+    {
+        [$admin, $tenantId, $companyId] = $this->createAdminAndCompany();
+        $this->seedReceivableBalance($tenantId, $companyId, '10.00');
+        $usdId = DB::table('currencies')->insertGetId(['code' => 'USD', 'symbol' => '$']);
+        $receivableId = (int) DB::table('accounts')->where('tenant_id', $tenantId)->where('acc_no', '1201')->value('id');
+        $cashboxId = (int) DB::table('accounts')->where('tenant_id', $tenantId)->where('acc_no', '1101')->value('id');
+        $entryId = DB::table('journal_entries')->insertGetId([
+            'tenant_id' => $tenantId,
+            'movement_no' => 'FOREIGN-COMPANY-COLLECTION',
+            'entry_date' => '2026-11-30',
+            'region' => 'Settlement region',
+            'status' => 'posted',
+            'entry_type' => 'تسوية',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('journal_lines')->insert([
+            ['tenant_id' => $tenantId, 'entry_id' => $entryId, 'account_id' => $cashboxId, 'debit' => '5.00', 'credit' => 0],
+            ['tenant_id' => $tenantId, 'entry_id' => $entryId, 'account_id' => $receivableId, 'debit' => 0, 'credit' => '5.00'],
+        ]);
+        DB::table('company_collection_deposits')->insert([
+            'tenant_id' => $tenantId,
+            'company_id' => $companyId,
+            'amount' => '1.00',
+            'deposit_date' => '2026-11-30',
+            'region' => 'Settlement region',
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+            'journal_entry_id' => $entryId,
+            'currency_id' => $usdId,
+            'source_account_id' => $receivableId,
+            'destination_account_id' => $cashboxId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        TenantContext::initialize($tenantId);
+        $balance = app(\App\Services\CompanyCollectionBalanceService::class)->forCompany($companyId);
+
+        $this->assertFalse($balance['reconciliation_blocked']);
+        $this->assertSame('0.00', $balance['unattributed_1201_credits']);
+        $this->assertSame('5.00', $balance['previous_collections']);
+    }
+
+    public function test_company_collection_exposes_standard_four_currencies(): void
+    {
+        [$admin, $tenantId, $companyId] = $this->createAdminAndCompany();
+        $this->seedReceivableBalance($tenantId, $companyId, '10.00');
+        foreach ([
+            'EGP' => 'ج.م',
+            'EUR' => '€',
+            'GBP' => '£',
+            'USD' => '$',
+        ] as $code => $symbol) {
+            if (! DB::table('currencies')->where('code', $code)->exists()) {
+                DB::table('currencies')->insert(['code' => $code, 'symbol' => $symbol]);
+            }
+        }
+
+        TenantContext::initialize($tenantId);
+        $this->actingAs($admin, 'admin')
+            ->get(route('accounting.company-statements', ['company_id' => $companyId]))
+            ->assertOk()
+            ->assertViewHas('collectionCurrencies', function ($currencies): bool {
+                return $currencies->pluck('code')->sort()->values()->all()
+                    === collect(['EGP', 'EUR', 'GBP', 'USD'])->sort()->values()->all();
+            })
+            ->assertSee('EGP')
+            ->assertSee('EUR')
+            ->assertSee('GBP')
+            ->assertSee('USD');
     }
 
     public function test_new_egp_company_operation_posting_uses_booking_creators_custody_for_paid_amount(): void

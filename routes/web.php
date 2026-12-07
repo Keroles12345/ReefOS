@@ -9,6 +9,8 @@ use App\Http\Controllers\Admin\SupplierBalanceController;
 use App\Http\Controllers\Admin\SupplierBookingStatementController;
 use App\Http\Controllers\Admin\SupplierPurchaseController;
 use App\Http\Controllers\Admin\InventoryController;
+use App\Http\Controllers\Admin\PaymentMethodsController;
+use App\Http\Controllers\Admin\PaymentReportController;
 use App\Http\Controllers\Admin\UserPermissionController;
 use App\Http\Controllers\Staff\StaffAuthController;
 use App\Http\Controllers\Staff\StaffController;
@@ -86,9 +88,14 @@ Route::middleware(['StaffSales', 'system-permission'])->group(function () {
     ->name('staff.bookings.index');
    Route::get('/staff/bookings/feed', [StaffBookingsController::class, 'feed'])
     ->name('staff.bookings.feed');
+   Route::post('/staff/bookings/tickets/print', [StaffOperations::class, 'printSelectedBookingTickets'])
+    ->name('staff.bookings.tickets.print');
    Route::get('/staff/bookings/{operation}', [StaffBookingsController::class, 'show'])
     ->whereNumber('operation')
     ->name('staff.bookings.show');
+   Route::post('/staff/bookings/{operation}/payments', [StaffBookingsController::class, 'collectPayments'])
+    ->whereNumber('operation')
+    ->name('staff.bookings.payments.store');
    Route::get('/staff/bookings/{operation}/edit', [StaffBookingsController::class, 'edit'])
     ->whereNumber('operation')
     ->name('staff.bookings.edit');
@@ -144,6 +151,15 @@ Route::get('/ticket/{token}', [StaffOperations::class, 'showTicket'])
 Route::middleware(['accounting-role:admin,accountant,viewer,account_user', 'system-permission'])->group(function () {
 
     Route::get('/accounting', [AccountingController::class, 'dashboard'])->name('accounting.home');
+    Route::get('/operation-resources/payment-methods', [PaymentMethodsController::class, 'index'])
+        ->middleware('accounting-role:admin')
+        ->name('accounting.payment-methods');
+    Route::get('/operation-resources/payment-methods/report', [PaymentReportController::class, 'index'])
+        ->middleware('accounting-role:admin')
+        ->name('accounting.payment-report');
+    Route::put('/operation-resources/payment-methods', [PaymentMethodsController::class, 'update'])
+        ->middleware('accounting-role:admin')
+        ->name('accounting.payment-methods.update');
     Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
     Route::post('/inventory/items', [InventoryController::class, 'storeItem'])
         ->middleware('accounting-role:admin,accountant')
@@ -171,6 +187,9 @@ Route::middleware(['accounting-role:admin,accountant,viewer,account_user', 'syst
     Route::post('/logout', [AccountingController::class, 'logout'])->name('accounting.logout');
     Route::post('/account-user/logout', [AccountingController::class, 'logout'])->name('account-user.logout');
     Route::get('/accounts', [AccountingController::class, 'page'])->defaults('view', 'accounts')->name('accounts');
+    Route::get('/financial-accounts', static fn () => redirect()->route('accounts'))
+        ->name('accounts.financial-alias');
+    Route::get('/accounts/cash', [AccountingController::class, 'cashPage'])->name('accounting.cash');
     Route::get('/accounts/tree', [AccountingController::class, 'page'])->defaults('view', 'accounts_tree')->name('trees');
     Route::get('/journal', [AccountingController::class, 'page'])->defaults('view', 'journal')->name('accounting.journal');
     Route::get('/ledger', [AccountingController::class, 'page'])->defaults('view', 'ledger')->name('accounting.ledger');
@@ -206,6 +225,10 @@ Route::middleware(['accounting-role:admin,accountant,viewer,account_user', 'syst
         Route::post('/accounts/import', [AccountingController::class, 'importAccounts'])->middleware('accounting-role:admin,accountant,account_user');
         Route::get('/accounts/tree', [AccountingController::class, 'accountsTree']);
         Route::get('/next-movement-no', [AccountingController::class, 'nextMovementNo'])->middleware('accounting-role:admin,accountant,account_user');
+        Route::post('/cash-transfers', [AccountingController::class, 'createCashTransfer'])
+            ->middleware('accounting-role:admin,accountant,account_user')
+            ->withoutMiddleware('system-permission')
+            ->name('accounting.cash-transfers.store');
         Route::get('/journal', [AccountingController::class, 'journal']);
         Route::post('/journal', [AccountingController::class, 'createJournal'])->middleware('accounting-role:admin,accountant,account_user');
         Route::put('/journal/{id}', [AccountingController::class, 'updateJournal'])->middleware('accounting-role:admin,accountant,account_user');

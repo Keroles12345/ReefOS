@@ -143,6 +143,8 @@ class StaffBookingsPageTest extends TestCase
         $this->get(route('staff.bookings.index'))
             ->assertOk()
             ->assertSee('staff-bookings-heading')
+            ->assertSee('bulk-ticket-print-form')
+            ->assertSee('طباعة التذاكر المحددة')
             ->assertSee('data-infinite-scroll', false)
             ->assertSee('data-rows="#staff-bookings-list"', false);
     }
@@ -158,10 +160,20 @@ class StaffBookingsPageTest extends TestCase
             'role' => 'staff',
             'status' => true,
         ]);
-        $this->booking([
+        $allowedOperationId = $this->booking([
             'booking_id' => 'BOOK-ALLOWED',
             'custom_hotel_name' => 'North Lodge',
             'by_created' => $creator->id,
+        ]);
+        DB::table('tickets')->insert([
+            'tenant_id' => $this->tenantId,
+            'operation_id' => $allowedOperationId,
+            'ticket_code' => 'TICKET-ALLOWED',
+            'token' => 'allowed-ticket-token',
+            'status' => 'active',
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
         $otherRegionId = DB::table('regions')->insertGetId([
             'tenant_id' => $this->tenantId,
@@ -200,6 +212,7 @@ class StaffBookingsPageTest extends TestCase
         $this->assertStringContainsString('North Region', $response->json('html'));
         $this->assertStringNotContainsString('BOOK-OTHER-REGION', $response->json('html'));
         $this->assertStringNotContainsString('BOOK-OTHER-TENANT', $response->json('html'));
+        $this->assertStringContainsString('data-print-ticket', $response->json('html'));
         $this->getJson(route('staff.bookings.show', $inaccessibleId))->assertNotFound();
         $this->getJson(route('staff.bookings.edit', $inaccessibleId))->assertNotFound();
         $this->putJson(route('staff.bookings.update', $inaccessibleId), [])->assertNotFound();
@@ -377,6 +390,7 @@ class StaffBookingsPageTest extends TestCase
             route('operation.ticket.download', $ticketId),
             $withoutTicketPermission->json('html'),
         );
+        $this->assertStringNotContainsString('data-print-ticket', $withoutTicketPermission->json('html'));
         $detail = app(StaffBookingsController::class)->show($operationId)->getData()['booking'];
         $this->assertArrayNotHasKey('ticket_id', $detail->getAttributes());
         $this->assertArrayNotHasKey('ticket_url', $detail->getAttributes());
@@ -394,6 +408,66 @@ class StaffBookingsPageTest extends TestCase
             route('operation.ticket.download', $ticketId),
             $withTicketPermission->json('html'),
         );
+        $this->assertStringContainsString('data-print-ticket', $withTicketPermission->json('html'));
+    }
+
+    public function test_bulk_ticket_print_renders_only_accessible_selected_bookings_with_tickets(): void
+    {
+        $accessibleOperationId = $this->booking(['booking_id' => 'PRINT-ALLOWED']);
+        $accessibleTicketId = DB::table('tickets')->insertGetId([
+            'tenant_id' => $this->tenantId,
+            'operation_id' => $accessibleOperationId,
+            'ticket_code' => 'PRINT-TICKET-ALLOWED',
+            'token' => 'print-ticket-allowed',
+            'status' => 'active',
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $otherRegionId = DB::table('regions')->insertGetId([
+            'tenant_id' => $this->tenantId,
+            'name' => 'Unassigned Print Region',
+            'is_active' => true,
+        ]);
+        $otherTripId = DB::table('trips')->insertGetId([
+            'tenant_id' => $this->tenantId,
+            'region_id' => $otherRegionId,
+            'name' => 'Unassigned Print Trip',
+            'status' => true,
+        ]);
+        $inaccessibleOperationId = $this->booking([
+            'id_trip' => $otherTripId,
+            'booking_id' => 'PRINT-FORBIDDEN',
+        ]);
+        DB::table('tickets')->insert([
+            'tenant_id' => $this->tenantId,
+            'operation_id' => $inaccessibleOperationId,
+            'ticket_code' => 'PRINT-TICKET-FORBIDDEN',
+            'token' => 'print-ticket-forbidden',
+            'status' => 'active',
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $response = $this->post(route('staff.bookings.tickets.print'), [
+            'ticket_ids' => [$accessibleOperationId],
+        ]);
+        $response->assertOk();
+        $this->assertSame('application/pdf', $response->headers->get('content-type'));
+
+        $this->postJson(route('staff.bookings.tickets.print'), [
+            'ticket_ids' => [$accessibleOperationId, $inaccessibleOperationId],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('ticket_ids');
+        $this->assertDatabaseHas('tickets', ['id' => $accessibleTicketId]);
+
+        $this->staff->system_permissions_managed = true;
+        $this->staff->setRelation('permissions', collect());
+        Auth::guard('staff')->setUser($this->staff);
+        $this->post(route('staff.bookings.tickets.print'), [
+            'ticket_ids' => [$accessibleOperationId],
+        ])->assertForbidden();
     }
 
     public function test_update_recalculates_extras_and_booking_totals(): void
@@ -410,6 +484,7 @@ class StaffBookingsPageTest extends TestCase
             'trip_id' => $this->tripId,
             'hotel_name' => 'Walk-in Hotel',
             'without_transfer' => true,
+            'pick_time' => '10:30:00',
             'trip_date' => '2026-12-20',
             'trip_time' => '10:30',
             'adults' => 2,
@@ -422,7 +497,6 @@ class StaffBookingsPageTest extends TestCase
             'price' => 100,
             'discount' => 0,
             'rate_tax' => 0,
-            'method_payment' => 'cash',
             'paid' => 20,
         ]);
 
@@ -432,6 +506,7 @@ class StaffBookingsPageTest extends TestCase
             'custom_hotel_name' => 'Walk-in Hotel',
             'without_transfer' => true,
             'time_pickup' => null,
+            'method_payment' => 'cash',
             'number_room' => 'A-12',
             'remarks' => 'Late arrival',
             'amount_extra' => 30,

@@ -58,10 +58,13 @@
     </p>
   </div>
   <div class="custody-grid">
-    <div class="custody-card"><div class="custody-label">إجمالي المبيعات</div><div class="custody-value">{{ number_format($salesTotal, 2) }} ج.م</div></div>
-    <div class="custody-card"><div class="custody-label">إجمالي المحصل</div><div class="custody-value">{{ number_format($collectedTotal, 2) }} ج.م</div></div>
-    <div class="custody-card"><div class="custody-label">المُورّد للصندوق</div><div class="custody-value">{{ number_format($depositedTotal, 2) }} ج.م</div></div>
-    <div class="custody-card"><div class="custody-label">رصيد العهدة الحالي</div><div class="custody-value">{{ number_format($custodyBalance, 2) }} ج.م</div></div>
+    @foreach($currencyBalances as $balance)
+      <div class="custody-card">
+        <div class="custody-label">{{ $balance['currency']->name }} ({{ $balance['currency']->code }})</div>
+        <div class="custody-value">الرصيد المتاح: {{ number_format($balance['balance'], 2) }} {{ $balance['currency']->symbol }}</div>
+        <div class="hint">المبيعات: {{ number_format($balance['sales_total'], 2) }} · المحصل: {{ number_format($balance['collected'], 2) }} · المورّد: {{ number_format($balance['deposited'], 2) }}</div>
+      </div>
+    @endforeach
   </div>
 
   <div class="custody-panel">
@@ -69,8 +72,28 @@
     <form class="custody-form" method="POST" action="{{ route('employee-custody.deposit') }}">
       @csrf
       <input type="hidden" name="employee_id" value="{{ $employee->id }}">
-      <label>المبلغ بالجنيه
-        <input class="custody-input" type="number" name="amount" min="0.01" max="{{ max($custodyBalance, 0) }}" step="0.01" value="{{ old('amount') }}" required>
+      <label>العملة
+        <select class="custody-select" id="custody-currency" name="currency_id" required>
+          <option value="">اختر العملة</option>
+          @foreach($currencies as $currency)
+            <option value="{{ $currency->id }}" data-balance="{{ $currencyBalances[$currency->id]['balance'] ?? 0 }}" data-code="{{ $currency->code }}" data-symbol="{{ $currency->symbol }}" @selected((string) old('currency_id') === (string) $currency->id)>
+              {{ $currency->name }} ({{ $currency->code }}) — المتاح {{ number_format($currencyBalances[$currency->id]['balance'] ?? 0, 2) }} {{ $currency->symbol }}
+            </option>
+          @endforeach
+        </select>
+      </label>
+      <label>حساب الصندوق أو البنك
+        <select class="custody-select" id="custody-cash-account" name="cash_account_id" required>
+          <option value="">اختر حسابًا مطابقًا للعملة</option>
+          @foreach($cashAccounts as $account)
+            <option value="{{ $account->id }}" data-currency-id="{{ $account->denomination_currency_id }}" @selected((string) old('cash_account_id') === (string) $account->id)>
+              {{ $account->acc_no }} — {{ $account->name }}
+            </option>
+          @endforeach
+        </select>
+      </label>
+      <label>المبلغ <span id="custody-amount-currency"></span>
+        <input class="custody-input" id="custody-amount" type="number" name="amount" min="0.01" max="0" step="0.01" value="{{ old('amount') }}" required>
       </label>
       <label>تاريخ الاستلام
         <input class="custody-input" type="date" name="deposit_date" value="{{ old('deposit_date', today()->toDateString()) }}" required>
@@ -84,25 +107,27 @@
       <label>ملاحظات
         <input class="custody-input" type="text" name="notes" maxlength="1000" value="{{ old('notes') }}">
       </label>
-      <button class="custody-submit" type="submit" @disabled($custodyBalance <= 0 || $regions->isEmpty())>تسجيل التوريد للصندوق</button>
+      <button class="custody-submit" id="custody-submit" type="submit" @disabled($currencies->isEmpty() || $cashAccounts->isEmpty() || $regions->isEmpty())>تسجيل التوريد للصندوق</button>
     </form>
     @if($regions->isEmpty())<p class="hint">لا توجد منطقة مفعّلة. فعّل منطقة من صفحة إدارة المناطق قبل تسجيل التوريد.</p>@endif
+    @if($cashAccounts->isEmpty())<p class="hint">لا توجد حسابات صندوق أو بنك نشطة ومخصصة بعملة. راجع دليل الحسابات وإعداد العملات قبل تسجيل التوريد.</p>@endif
   </div>
 
   <div class="custody-panel">
     <h3>مبيعات الموظف</h3>
     <div class="custody-scroll"><table class="custody-table">
-      <thead><tr><th>رقم الحجز</th><th>العميل</th><th>الرحلة</th><th>تاريخ العملية</th><th>إجمالي البيع</th><th>المبلغ المحصل</th><th>حالة السداد</th><th>الترحيل</th></tr></thead>
+      <thead><tr><th>رقم الحجز</th><th>العميل</th><th>الرحلة</th><th>تاريخ العملية</th><th>العملة</th><th>إجمالي البيع</th><th>المبلغ المحصل</th><th>حالة السداد</th><th>الترحيل</th></tr></thead>
       <tbody>
         @forelse($sales as $sale)
           <tr>
             <td>{{ $sale->booking_id }}</td><td>{{ $sale->customer_name ?? '—' }}</td><td>{{ $sale->trip_name ?? '—' }}</td><td>{{ $sale->trip_date }}</td>
-            <td>{{ number_format($sale->totalamount, 2) }} ج.م</td>
-            <td>{{ number_format($sale->collected_amount, 2) }} ج.م</td>
+            <td>{{ $sale->currency_code ?? 'EGP' }}</td>
+            <td>{{ number_format($sale->totalamount, 2) }} {{ $sale->currency_symbol ?? 'ج.م' }}</td>
+            <td>{{ number_format($sale->collected_amount, 2) }} {{ $sale->currency_symbol ?? 'ج.م' }}</td>
             <td>{{ $sale->status_payment }}</td><td>{{ $sale->accounting_entry_id ? 'مرحل' : 'بانتظار الترحيل' }}</td>
           </tr>
         @empty
-          <tr><td colspan="8" class="hint">لا توجد عمليات مكتملة لهذا الموظف.</td></tr>
+          <tr><td colspan="9" class="hint">لا توجد عمليات مكتملة لهذا الموظف.</td></tr>
         @endforelse
       </tbody>
     </table></div>
@@ -111,16 +136,45 @@
   <div class="custody-panel">
     <h3>سجل التوريد للصندوق</h3>
     <div class="custody-scroll"><table class="custody-table">
-      <thead><tr><th>التاريخ</th><th>المبلغ</th><th>المنطقة</th><th>استلمه</th><th>ملاحظات</th></tr></thead>
+      <thead><tr><th>التاريخ</th><th>المبلغ</th><th>العملة</th><th>المنطقة</th><th>استلمه</th><th>ملاحظات</th></tr></thead>
       <tbody>
         @forelse($deposits as $deposit)
-          <tr><td>{{ $deposit->deposit_date }}</td><td>{{ number_format((float) $deposit->amount, 2) }} ج.م</td><td>{{ $deposit->region }}</td><td>{{ $deposit->receiver_name ?? '—' }}</td><td>{{ $deposit->notes ?: '—' }}</td></tr>
+          <tr><td>{{ $deposit->deposit_date }}</td><td>{{ number_format((float) $deposit->amount, 2) }}</td><td>{{ $deposit->currency_code ?? 'EGP' }}</td><td>{{ $deposit->region }}</td><td>{{ $deposit->receiver_name ?? '—' }}</td><td>{{ $deposit->notes ?: '—' }}</td></tr>
         @empty
-          <tr><td colspan="5" class="hint">لم يتم تسجيل توريدات لهذا الموظف.</td></tr>
+          <tr><td colspan="6" class="hint">لم يتم تسجيل توريدات لهذا الموظف.</td></tr>
         @endforelse
       </tbody>
     </table></div>
   </div>
+  <script>
+    (() => {
+      const currency = document.getElementById('custody-currency');
+      const cashAccount = document.getElementById('custody-cash-account');
+      const amount = document.getElementById('custody-amount');
+      const amountCurrency = document.getElementById('custody-amount-currency');
+      const submit = document.getElementById('custody-submit');
+      if (!currency || !cashAccount || !amount || !amountCurrency || !submit) return;
+
+      const updateCustodyForm = () => {
+        const selected = currency.options[currency.selectedIndex];
+        const selectedCurrencyId = selected?.value || '';
+        const balance = Number(selected?.dataset.balance || 0);
+        amount.max = balance.toFixed(2);
+        amountCurrency.textContent = selected?.dataset.code ? `(${selected.dataset.code} ${selected.dataset.symbol || ''})` : '';
+        Array.from(cashAccount.options).forEach((option, index) => {
+          if (index === 0) return;
+          option.hidden = option.dataset.currencyId !== selectedCurrencyId;
+          option.disabled = option.hidden;
+        });
+        if (cashAccount.selectedOptions.length && cashAccount.selectedOptions[0].disabled) cashAccount.value = '';
+        submit.disabled = balance <= 0 || !selectedCurrencyId || cashAccount.value === '' || {{ $regions->isEmpty() || $currencies->isEmpty() || $cashAccounts->isEmpty() ? 'true' : 'false' }};
+      };
+
+      currency.addEventListener('change', updateCustodyForm);
+      cashAccount.addEventListener('change', updateCustodyForm);
+      updateCustodyForm();
+    })();
+  </script>
 @endif
 </div>
 @endsection

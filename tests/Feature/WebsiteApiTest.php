@@ -165,7 +165,84 @@ class WebsiteApiTest extends TestCase
             $table->string('booking_status')->default('pending');
             $table->text('remarks')->nullable();
             $table->unsignedBigInteger('by_created');
+            $table->unsignedBigInteger('accounting_entry_id')->nullable();
             $table->timestamps();
+        });
+        Schema::create('accounts', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->string('acc_no');
+            $table->string('name');
+            $table->string('type');
+            $table->boolean('is_active')->default(true);
+            $table->unsignedBigInteger('currency_id')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('tenant_currency_rates', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->unsignedBigInteger('currency_id');
+            $table->decimal('exchange_rate', 15, 6);
+        });
+        Schema::create('payment_method_accounts', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->string('payment_method');
+            $table->unsignedBigInteger('currency_id');
+            $table->unsignedBigInteger('account_id');
+            $table->boolean('is_active')->default(true);
+        });
+        Schema::create('payment_account_settings', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->unsignedBigInteger('customer_advances_account_id');
+            $table->unsignedBigInteger('sales_returns_account_id');
+            $table->unsignedBigInteger('fx_gain_account_id');
+            $table->unsignedBigInteger('fx_loss_account_id');
+        });
+        Schema::create('payment_batches', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->unsignedBigInteger('operation_id');
+            $table->char('idempotency_key_hash', 64);
+            $table->char('request_hash', 64);
+            $table->string('status')->default('processing');
+            $table->json('response_body')->nullable();
+            $table->unsignedSmallInteger('response_status')->nullable();
+            $table->timestamp('completed_at')->nullable();
+            $table->timestamps();
+            $table->unique(['tenant_id', 'idempotency_key_hash']);
+        });
+        Schema::create('audit_log', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->string('user')->nullable();
+            $table->string('action');
+            $table->text('details');
+            $table->timestamp('at');
+        });
+        Schema::create('journal_entries', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->string('movement_no');
+            $table->date('entry_date');
+            $table->string('description');
+            $table->string('region');
+            $table->string('status');
+            $table->string('entry_type');
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('journal_lines', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('tenant_id');
+            $table->unsignedBigInteger('entry_id');
+            $table->unsignedBigInteger('account_id');
+            $table->decimal('debit', 15, 2)->default(0);
+            $table->decimal('credit', 15, 2)->default(0);
+            $table->unsignedBigInteger('currency_id')->nullable();
+            $table->decimal('currency_amount', 15, 2)->nullable();
+            $table->decimal('exchange_rate', 15, 6)->nullable();
         });
         Schema::create('tenant_api_idempotency_keys', function (Blueprint $table): void {
             $table->id();
@@ -196,9 +273,20 @@ class WebsiteApiTest extends TestCase
             $table->unsignedBigInteger('tenant_id');
             $table->unsignedBigInteger('operation_id');
             $table->string('provider');
+            $table->string('payment_method')->nullable();
+            $table->unsignedBigInteger('currency_id')->nullable();
+            $table->unsignedBigInteger('account_id')->nullable();
             $table->decimal('amount', 10, 2);
             $table->decimal('amount_refunded', 10, 2)->default(0);
             $table->string('currency_code', 10);
+            $table->decimal('booking_amount', 15, 2)->nullable();
+            $table->decimal('booking_amount_rounding_residual', 15, 8)->nullable();
+            $table->decimal('base_amount', 15, 2)->nullable();
+            $table->decimal('applied_base_amount', 15, 2)->nullable();
+            $table->decimal('unapplied_base_amount', 15, 2)->nullable();
+            $table->decimal('exchange_rate', 15, 6)->nullable();
+            $table->unsignedBigInteger('batch_id')->nullable();
+            $table->unsignedBigInteger('journal_entry_id')->nullable();
             $table->string('status')->default('pending');
             $table->string('transaction_reference')->nullable();
             $table->char('idempotency_key_hash', 64)->nullable();
@@ -223,6 +311,9 @@ class WebsiteApiTest extends TestCase
             $table->unsignedBigInteger('payment_id');
             $table->char('idempotency_key_hash', 64);
             $table->decimal('amount', 10, 2);
+            $table->decimal('base_amount', 15, 2)->nullable();
+            $table->decimal('exchange_rate', 15, 6)->nullable();
+            $table->unsignedBigInteger('journal_entry_id')->nullable();
             $table->string('status')->default('pending');
             $table->string('transaction_reference')->nullable();
             $table->timestamp('processed_at')->nullable();
@@ -574,6 +665,9 @@ class WebsiteApiTest extends TestCase
             'tenant_id' => $fixture['tenant_id'],
             'operation_id' => $operationId,
             'provider' => 'generic',
+            'payment_method' => 'visa',
+            'currency_id' => $fixture['currencyId'],
+            'account_id' => $fixture['asset_account_id'],
             'amount' => 200,
             'amount_refunded' => 0,
             'currency_code' => 'EGP',
@@ -628,6 +722,341 @@ class WebsiteApiTest extends TestCase
         $this->assertSame(2, DB::table('payment_webhook_events')->count());
     }
 
+    public function test_successful_gateway_overpayment_is_recorded_as_unapplied_customer_advance(): void
+    {
+        $fixture = $this->seedBookingFixture(['bookings:create', 'bookings:manage']);
+        $booking = $this->withToken($this->apiKey)->postJson('/api/v1/bookings', $this->bookingPayload($fixture))
+            ->assertCreated()
+            ->json('data.booking_id');
+        $operationId = DB::table('operations')->where('booking_id', $booking)->value('id');
+        DB::table('payments')->insert([
+            'tenant_id' => $fixture['tenant_id'],
+            'operation_id' => $operationId,
+            'provider' => 'generic',
+            'payment_method' => 'visa',
+            'currency_id' => $fixture['currencyId'],
+            'account_id' => $fixture['asset_account_id'],
+            'amount' => 300,
+            'amount_refunded' => 0,
+            'currency_code' => 'EGP',
+            'status' => 'pending',
+            'transaction_reference' => 'provider-overpayment-1',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        config()->set('services.marinax_payments.webhook_secrets.generic', 'test-webhook-secret');
+
+        $this->sendSignedWebhook([
+            'event_id' => 'evt-overpayment-1',
+            'type' => 'payment.succeeded',
+            'transaction_reference' => 'provider-overpayment-1',
+            'amount' => 300,
+        ])->assertOk()->assertJsonPath('duplicate', false);
+
+        $payment = DB::table('payments')->where('transaction_reference', 'provider-overpayment-1')->first();
+        $this->assertSame(200.0, (float) $payment->booking_amount);
+        $this->assertSame(200.0, (float) $payment->applied_base_amount);
+        $this->assertSame(100.0, (float) $payment->unapplied_base_amount);
+        $this->assertSame(200.0, (float) DB::table('operations')->where('id', $operationId)->value('amount_paid'));
+        $this->assertSame(0.0, (float) DB::table('operations')->where('id', $operationId)->value('amount_remaining'));
+        $this->assertEquals(
+            (float) DB::table('journal_lines')->where('entry_id', $payment->journal_entry_id)->sum('debit'),
+            (float) DB::table('journal_lines')->where('entry_id', $payment->journal_entry_id)->sum('credit'),
+        );
+
+        TenantContext::initialize($fixture['tenant_id']);
+        try {
+            $operation = \App\Models\operations::query()->findOrFail($operationId);
+            $debits = app(\App\Services\SplitCurrencyPaymentAccountingService::class)
+                ->revenueRecognitionDebits($operation, $fixture['asset_account_id']);
+            $this->assertSame(200.0, $debits['advance_amount']);
+            $this->assertSame(0.0, $debits['receivables_amount']);
+        } finally {
+            TenantContext::clear();
+        }
+
+        $revenueEntryId = DB::table('journal_entries')->insertGetId([
+            'tenant_id' => $fixture['tenant_id'],
+            'movement_no' => 'REV-OVERPAYMENT-1',
+            'entry_date' => today()->toDateString(),
+            'description' => 'Revenue recognition fixture',
+            'region' => 'Red Sea',
+            'status' => 'posted',
+            'entry_type' => 'عادي',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('operations')->where('id', $operationId)->update([
+            'accounting_entry_id' => $revenueEntryId,
+        ]);
+        config()->set('services.marinax_payments.webhook_secrets.generic', 'test-webhook-secret');
+        $this->sendSignedWebhook([
+            'event_id' => 'evt-overpayment-refund-1',
+            'type' => 'payment.refunded',
+            'transaction_reference' => 'provider-overpayment-1',
+            'amount' => 100,
+        ])->assertOk()->assertJsonPath('duplicate', false);
+
+        $refundEntryId = DB::table('payment_refunds')
+            ->where('payment_id', $payment->id)
+            ->value('journal_entry_id');
+        $settings = DB::table('payment_account_settings')
+            ->where('tenant_id', $fixture['tenant_id'])
+            ->first();
+        $this->assertSame(
+            66.67,
+            (float) DB::table('journal_lines')->where('entry_id', $refundEntryId)
+                ->where('account_id', $settings->sales_returns_account_id)->sum('debit'),
+        );
+        $this->assertSame(
+            33.33,
+            (float) DB::table('journal_lines')->where('entry_id', $refundEntryId)
+                ->where('account_id', $settings->customer_advances_account_id)->sum('debit'),
+        );
+        $this->assertEquals(
+            (float) DB::table('journal_lines')->where('entry_id', $refundEntryId)->sum('debit'),
+            (float) DB::table('journal_lines')->where('entry_id', $refundEntryId)->sum('credit'),
+        );
+    }
+
+    public function test_gateway_capture_after_staff_collection_is_kept_as_unapplied_advance(): void
+    {
+        $fixture = $this->seedBookingFixture(['bookings:create', 'bookings:manage']);
+        $booking = $this->withToken($this->apiKey)->postJson('/api/v1/bookings', $this->bookingPayload($fixture))
+            ->assertCreated()
+            ->json('data.booking_id');
+        $operationId = DB::table('operations')->where('booking_id', $booking)->value('id');
+        DB::table('payments')->insert([
+            'tenant_id' => $fixture['tenant_id'],
+            'operation_id' => $operationId,
+            'provider' => 'generic',
+            'payment_method' => 'visa',
+            'currency_id' => $fixture['currencyId'],
+            'account_id' => $fixture['asset_account_id'],
+            'amount' => 100,
+            'currency_code' => 'EGP',
+            'status' => 'pending',
+            'transaction_reference' => 'provider-race-1',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        TenantContext::initialize($fixture['tenant_id']);
+        try {
+            $operation = \App\Models\operations::query()->findOrFail($operationId);
+            app(\App\Services\SplitCurrencyPaymentAccountingService::class)->collectStaffBatch(
+                $operation,
+                [[
+                    'payment_method' => 'visa',
+                    'currency_id' => $fixture['currencyId'],
+                    'amount' => 200,
+                ]],
+                (string) \Illuminate\Support\Str::uuid(),
+            );
+        } finally {
+            TenantContext::clear();
+        }
+
+        config()->set('services.marinax_payments.webhook_secrets.generic', 'test-webhook-secret');
+        $this->sendSignedWebhook([
+            'event_id' => 'evt-race-1',
+            'type' => 'payment.succeeded',
+            'transaction_reference' => 'provider-race-1',
+            'amount' => 100,
+        ])->assertOk()->assertJsonPath('duplicate', false);
+
+        $payment = DB::table('payments')->where('transaction_reference', 'provider-race-1')->first();
+        $this->assertSame(0.0, (float) $payment->booking_amount);
+        $this->assertSame(0.0, (float) $payment->applied_base_amount);
+        $this->assertSame(100.0, (float) $payment->unapplied_base_amount);
+        $this->assertSame(200.0, (float) DB::table('operations')->where('id', $operationId)->value('amount_paid'));
+        $this->assertSame(0.0, (float) DB::table('operations')->where('id', $operationId)->value('amount_remaining'));
+    }
+
+    public function test_currency_specific_payment_account_takes_precedence_over_legacy_method_mapping(): void
+    {
+        $fixture = $this->seedBookingFixture();
+        $eurId = DB::table('currencies')->insertGetId([
+            'name' => 'Euro',
+            'code' => 'EUR',
+            'symbol' => '€',
+            'exchange_rate' => 58,
+            'is_default' => false,
+            'is_active' => true,
+        ]);
+        if (! Schema::hasColumn('accounts', 'is_cashbox')) {
+            Schema::table('accounts', function (Blueprint $table): void {
+                $table->boolean('is_cashbox')->default(false);
+            });
+        }
+        DB::table('accounts')->where('id', $fixture['asset_account_id'])->update([
+            'is_cashbox' => true,
+        ]);
+        $eurAccountId = DB::table('accounts')->insertGetId([
+            'tenant_id' => $fixture['tenant_id'],
+            'acc_no' => '1107',
+            'name' => 'EUR card clearing',
+            'type' => 'أصول',
+            'is_active' => true,
+            'is_cashbox' => true,
+            'currency_id' => $eurId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('payment_method_accounts')->insert([
+            'tenant_id' => $fixture['tenant_id'],
+            'payment_method' => 'visa',
+            'currency_id' => $eurId,
+            'account_id' => $eurAccountId,
+            'is_active' => true,
+        ]);
+        if (! Schema::hasTable('account_payment_methods')) {
+            Schema::create('account_payment_methods', function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('tenant_id');
+                $table->string('method_key');
+                $table->unsignedBigInteger('financial_account_id');
+                $table->boolean('is_active')->default(true);
+                $table->timestamps();
+            });
+        }
+        DB::table('account_payment_methods')->insert([
+            'tenant_id' => $fixture['tenant_id'],
+            'method_key' => 'visa',
+            'financial_account_id' => $fixture['asset_account_id'],
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        TenantContext::initialize($fixture['tenant_id']);
+        try {
+            $mapping = app(\App\Services\SplitCurrencyPaymentAccountingService::class)
+                ->mapping('visa', $eurId);
+
+            $this->assertSame($eurAccountId, (int) $mapping->account_id);
+            $this->assertSame($eurAccountId, (int) $mapping->account->id);
+
+            DB::table('accounts')->where('id', $eurAccountId)->update(['is_cashbox' => false]);
+            try {
+                app(\App\Services\SplitCurrencyPaymentAccountingService::class)
+                    ->mapping('visa', $eurId);
+                $this->fail('An invalid exact mapping must not fall through to the legacy mapping.');
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $this->assertSame(
+                    'Payment accounts must be active tenant-owned cashbox assets in the tender currency.',
+                    $exception->errors()['account_id'][0],
+                );
+            }
+        } finally {
+            TenantContext::clear();
+        }
+    }
+
+    public function test_legacy_payment_mapping_is_used_only_when_account_currency_matches(): void
+    {
+        $fixture = $this->seedBookingFixture();
+        $eurId = DB::table('currencies')->insertGetId([
+            'name' => 'Euro',
+            'code' => 'EUR',
+            'symbol' => '€',
+            'exchange_rate' => 58,
+            'is_default' => false,
+            'is_active' => true,
+        ]);
+        if (! Schema::hasColumn('accounts', 'is_cashbox')) {
+            Schema::table('accounts', function (Blueprint $table): void {
+                $table->boolean('is_cashbox')->default(false);
+            });
+        }
+        DB::table('accounts')->where('id', $fixture['asset_account_id'])->update([
+            'is_cashbox' => true,
+        ]);
+        if (! Schema::hasTable('account_payment_methods')) {
+            Schema::create('account_payment_methods', function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('tenant_id');
+                $table->string('method_key');
+                $table->unsignedBigInteger('financial_account_id');
+                $table->boolean('is_active')->default(true);
+                $table->timestamps();
+            });
+        }
+        DB::table('account_payment_methods')->insert([
+            'tenant_id' => $fixture['tenant_id'],
+            'method_key' => 'visa',
+            'financial_account_id' => $fixture['asset_account_id'],
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('payment_method_accounts')->where('tenant_id', $fixture['tenant_id'])->delete();
+
+        TenantContext::initialize($fixture['tenant_id']);
+        try {
+            $service = app(\App\Services\SplitCurrencyPaymentAccountingService::class);
+            $mapping = $service->mapping('visa', $fixture['currencyId']);
+            $this->assertSame($fixture['asset_account_id'], (int) $mapping->account_id);
+
+            try {
+                $service->mapping('visa', $eurId);
+                $this->fail('A legacy account in another currency must not be used.');
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $this->assertSame(
+                    'Account currency does not match the required currency.',
+                    $exception->errors()['account_id'][0],
+                );
+            }
+        } finally {
+            TenantContext::clear();
+        }
+    }
+
+    public function test_staff_overpayment_error_explains_converted_total_remaining_and_excess(): void
+    {
+        $fixture = $this->seedBookingFixture();
+        $booking = $this->withToken($this->apiKey)
+            ->postJson('/api/v1/bookings', $this->bookingPayload($fixture))
+            ->assertCreated()
+            ->json('data.booking_id');
+
+        TenantContext::initialize($fixture['tenant_id']);
+        try {
+            $operation = \App\Models\operations::query()
+                ->where('booking_id', $booking)
+                ->firstOrFail();
+
+            try {
+                app(\App\Services\SplitCurrencyPaymentAccountingService::class)->collectStaffBatch(
+                    $operation,
+                    [[
+                        'payment_method' => 'visa',
+                        'currency_id' => $fixture['currencyId'],
+                        'amount' => 250,
+                    ]],
+                    (string) \Illuminate\Support\Str::uuid(),
+                );
+                $this->fail('An overpayment must be rejected.');
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                $message = $exception->errors()['tenders'][0];
+                $this->assertStringContainsString('250.00 EGP', $message);
+                $this->assertStringContainsString('200.00 EGP', $message);
+                $this->assertStringContainsString('50.00 EGP', $message);
+                $this->assertStringContainsString('reduce one or more tender amounts', $message);
+            }
+
+            $this->assertSame(
+                0,
+                DB::table('payment_batches')
+                    ->where('tenant_id', $fixture['tenant_id'])
+                    ->where('operation_id', $operation->id)
+                    ->count(),
+            );
+        } finally {
+            TenantContext::clear();
+        }
+    }
+
     public function test_payment_webhook_rejects_bad_signatures_and_reused_event_ids_with_changed_payload(): void
     {
         config()->set('services.marinax_payments.webhook_secrets.generic', 'test-webhook-secret');
@@ -649,6 +1078,9 @@ class WebsiteApiTest extends TestCase
             'tenant_id' => $fixture['tenant_id'],
             'operation_id' => $operationId,
             'provider' => 'generic',
+            'payment_method' => 'visa',
+            'currency_id' => $fixture['currencyId'],
+            'account_id' => $fixture['asset_account_id'],
             'amount' => 1,
             'currency_code' => 'EGP',
             'status' => 'pending',
@@ -683,12 +1115,32 @@ class WebsiteApiTest extends TestCase
             ->assertCreated()
             ->json('data.booking_id');
         $operationId = DB::table('operations')->where('booking_id', $booking)->value('id');
+        $journalEntryId = DB::table('journal_entries')->insertGetId([
+            'tenant_id' => $fixture['tenant_id'],
+            'movement_no' => 'PAY-TEST',
+            'entry_date' => today()->toDateString(),
+            'description' => 'Payment fixture',
+            'region' => 'Red Sea',
+            'status' => 'posted',
+            'entry_type' => 'عادي',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         $paymentId = DB::table('payments')->insertGetId([
             'tenant_id' => $fixture['tenant_id'],
             'operation_id' => $operationId,
             'provider' => 'generic',
+            'payment_method' => 'visa',
+            'currency_id' => $fixture['currencyId'],
+            'account_id' => $fixture['asset_account_id'],
             'amount' => 100,
             'currency_code' => 'EGP',
+            'booking_amount' => 100,
+            'base_amount' => 100,
+            'applied_base_amount' => 100,
+            'unapplied_base_amount' => 0,
+            'exchange_rate' => 1,
+            'journal_entry_id' => $journalEntryId,
             'status' => 'succeeded',
             'transaction_reference' => 'refund-txn-1',
             'created_at' => now(),
@@ -815,6 +1267,71 @@ class WebsiteApiTest extends TestCase
             'price_child' => 50,
             'price_infant' => 0,
         ]);
+        $assetAccountId = DB::table('accounts')->insertGetId([
+            'tenant_id' => $tenantId,
+            'acc_no' => '1010',
+            'name' => 'Visa clearing',
+            'type' => 'أصول',
+            'is_active' => true,
+            'currency_id' => $currencyId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $advanceAccountId = DB::table('accounts')->insertGetId([
+            'tenant_id' => $tenantId,
+            'acc_no' => '2100',
+            'name' => 'Customer advances',
+            'type' => 'خصوم',
+            'is_active' => true,
+            'currency_id' => $currencyId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $salesReturnAccountId = DB::table('accounts')->insertGetId([
+            'tenant_id' => $tenantId,
+            'acc_no' => '4100',
+            'name' => 'Sales returns',
+            'type' => 'إيرادات',
+            'is_active' => true,
+            'currency_id' => $currencyId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $fxGainAccountId = DB::table('accounts')->insertGetId([
+            'tenant_id' => $tenantId,
+            'acc_no' => '4200',
+            'name' => 'FX gains',
+            'type' => 'إيرادات',
+            'is_active' => true,
+            'currency_id' => $currencyId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $fxLossAccountId = DB::table('accounts')->insertGetId([
+            'tenant_id' => $tenantId,
+            'acc_no' => '5100',
+            'name' => 'FX losses',
+            'type' => 'مصروفات',
+            'is_active' => true,
+            'currency_id' => $currencyId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('payment_method_accounts')->insert([
+            'tenant_id' => $tenantId,
+            'payment_method' => 'visa',
+            'currency_id' => $currencyId,
+            'account_id' => $assetAccountId,
+            'is_active' => true,
+        ]);
+        DB::table('payment_account_settings')->insert([
+            'tenant_id' => $tenantId,
+            'customer_advances_account_id' => $advanceAccountId,
+            'sales_returns_account_id' => $salesReturnAccountId,
+            'fx_gain_account_id' => $fxGainAccountId,
+            'fx_loss_account_id' => $fxLossAccountId,
+        ]);
+
         DB::table('users')->insert([
             'tenant_id' => $tenantId,
             'name' => 'Fixture Admin',
@@ -828,7 +1345,8 @@ class WebsiteApiTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        return compact('tenantId', 'tripId', 'companyId', 'currencyId') + ['tenant_id' => $tenantId];
+        return compact('tenantId', 'tripId', 'companyId', 'currencyId', 'assetAccountId')
+            + ['tenant_id' => $tenantId, 'asset_account_id' => $assetAccountId];
     }
 
     private function bookingPayload(array $fixture): array

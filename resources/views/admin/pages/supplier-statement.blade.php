@@ -8,7 +8,7 @@
     <div class="panel-head">
       <div>
         <h3>{{ $supplier->name }}</h3>
-        <p>الحساب: <span dir="ltr">{{ $account->acc_no }}</span> — {{ $account->name }} | الرصيد المستحق: {{ number_format($statement['closing'], 2) }} EGP</p>
+        <p>الحساب: <span dir="ltr">{{ $account->acc_no }}</span> — {{ $account->name }} | الرصيد المستحق: {{ number_format($statement['closing'], 2) }} {{ $currencyCode ?: 'EGP' }}</p>
       </div>
       <div class="j-actions">
         @if($user->role === 'admin')
@@ -16,12 +16,23 @@
         @elseif($user->role === 'accountant' && $user->permissions->contains(fn ($permission) => $permission->name === 'system.supplier_balances.view' && $permission->guard_name === 'web'))
           <a class="btn btn-dark" href="{{ url('/operation-resources/suppliers/balances') }}">العودة إلى أرصدة الموردين</a>
         @endif
-        <a class="btn btn-gold" href="{{ route('accounting.suppliers.statement.export', array_filter([$supplier, 'from' => $from ?: null, 'to' => $to ?: null])) }}">تصدير إلى Excel</a>
+        <a class="btn btn-gold" href="{{ route('accounting.suppliers.statement.export', array_filter([$supplier, 'from' => $from ?: null, 'to' => $to ?: null, 'currency_code' => $currencyCode ?: null])) }}">تصدير إلى Excel</a>
       </div>
     </div>
     <form method="GET" class="grid-2">
       <div class="field"><label for="statement-from">من تاريخ</label><input id="statement-from" type="date" name="from" value="{{ $from }}"></div>
       <div class="field"><label for="statement-to">إلى تاريخ</label><input id="statement-to" type="date" name="to" value="{{ $to }}"></div>
+      <div class="field">
+        <label for="statement-currency">العملة</label>
+        <select id="statement-currency" name="currency_code">
+          <option value="">كل العملات</option>
+          @foreach($currencies as $currency)
+            <option value="{{ $currency->code }}" @selected($currencyCode === $currency->code)>
+              {{ $currency->code }} — {{ $currency->name ?? $currency->code }}
+            </option>
+          @endforeach
+        </select>
+      </div>
       <div class="j-actions">
         <button class="btn btn-gold" type="submit">تصفية</button>
         <a class="btn btn-dark" href="{{ route('accounting.suppliers.statement', $supplier) }}">مسح التواريخ</a>
@@ -33,7 +44,7 @@
       <table class="tbl">
         <thead><tr><th>التاريخ</th><th>رقم الحركة</th><th>البيان</th><th>المرجع</th><th>الحجز / الرحلة</th><th>مدين</th><th>دائن</th><th>الرصيد المستحق</th><th>الإجراء</th></tr></thead>
         <tbody>
-          <tr><td colspan="4">الرصيد الافتتاحي للفترة</td><td>—</td><td>—</td><td>—</td><td class="num">{{ number_format($statement['opening'], 2) }}</td><td>—</td></tr>
+          <tr><td colspan="4">الرصيد الافتتاحي للفترة</td><td>—</td><td>—</td><td>—</td><td class="num">{{ number_format($statement['opening'], 2) }} {{ $currencyCode ?: 'EGP' }}</td><td>—</td></tr>
           @forelse($rows as $row)
             <tr>
               <td>{{ $row['date'] }}</td>
@@ -105,7 +116,7 @@
             <th class="num">{{ number_format($statement['debit'], 2) }}</th>
             <th class="num">{{ number_format($statement['credit'], 2) }}</th>
             <th class="num">{{ number_format($statement['closing'], 2) }}</th>
-            <th>EGP</th>
+            <th>{{ $currencyCode ?: 'EGP' }}</th>
           </tr>
         </tbody>
       </table>

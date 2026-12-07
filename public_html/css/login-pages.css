@@ -37,6 +37,11 @@
     animation: auth-enter .65s cubic-bezier(.22,.75,.24,1) both;
 }
 
+html[dir="rtl"] .auth-page .login-wrapper { direction: ltr; }
+html[dir="rtl"] .auth-page .login-info,
+html[dir="rtl"] .auth-page .login-form-container { direction: rtl; }
+html[dir="rtl"] .auth-page .auth-language-switcher .locale-switcher select { direction: rtl; }
+
 .auth-page .login-info {
     position: relative;
     isolation: isolate;

@@ -161,7 +161,7 @@
 
     .input-icon {
         position: absolute;
-        left: 15px;
+        inset-inline-start: 15px;
         top: 50%;
         transform: translateY(-50%);
         color: #9ca3af;
@@ -191,7 +191,7 @@
 
     .password-toggle {
         position: absolute;
-        right: 15px;
+        inset-inline-end: 15px;
         top: 50%;
         transform: translateY(-50%);
         border: none;
@@ -298,6 +298,9 @@
 
 
 <div class="login-wrapper">
+    <div class="auth-language-switcher">
+        @include('shared.language-switcher')
+    </div>
 
     <!-- Left Side -->
     <div class="login-info">
@@ -307,18 +310,17 @@
         </div>
 
         <div class="info-content">
-            <span class="badge">MARINAX ADMIN WORKSPACE</span>
-            <h1>Welcome<br>Back.</h1>
+            <span class="badge">مساحة عمل الإدارة</span>
+            <h1>مرحبًا بعودتك</h1>
             <p>
-                Manage your company workspace, review operations,
-                and keep your team moving from one secure place.
+                أدر مساحة عمل شركتك، وراجع العمليات، وساعد فريقك على إنجاز مهامه من مكان آمن واحد.
             </p>
         </div>
 
         <div class="features">
-            <div class="feature"><div class="feature-icon">✓</div> Secure dashboard access</div>
-            <div class="feature"><div class="feature-icon">✓</div> Department-based workspace</div>
-            <div class="feature"><div class="feature-icon">✓</div> Centralized management</div>
+            <div class="feature"><div class="feature-icon">✓</div> وصول آمن إلى لوحة التحكم</div>
+            <div class="feature"><div class="feature-icon">✓</div> مساحة عمل حسب الأقسام</div>
+            <div class="feature"><div class="feature-icon">✓</div> إدارة مركزية</div>
         </div>
 
     </div>
@@ -329,8 +331,8 @@
         <div class="login-form">
 
             <div class="form-header">
-                <h2>Login</h2>
-                <p>Enter your credentials to access your dashboard.</p>
+                <h2>تسجيل الدخول</h2>
+                <p>أدخل بياناتك للوصول إلى لوحة التحكم.</p>
             </div>
 
             @if ($errors->any())
@@ -345,7 +347,7 @@
 
                 <!-- Email -->
                 <div class="form-group">
-                    <label for="email">Email Address</label>
+                    <label for="email">البريد الإلكتروني</label>
 
                     <div class="input-wrapper">
                         <span class="input-icon">✉</span>
@@ -354,7 +356,8 @@
                             type="email"
                             name="email"
                             class="form-input"
-                            placeholder="Enter your email"
+                            dir="ltr"
+                            placeholder="أدخل بريدك الإلكتروني"
                             value="{{ old('email') }}"
                             autocomplete="username"
                             required
@@ -368,7 +371,7 @@
 
                 <!-- Password -->
                 <div class="form-group">
-                    <label for="password">Password</label>
+                    <label for="password">كلمة المرور</label>
 
                     <div class="input-wrapper">
                         <span class="input-icon">🔒</span>
@@ -377,11 +380,12 @@
                             type="password"
                             name="password"
                             class="form-input"
-                            placeholder="Enter your password"
+                            dir="ltr"
+                            placeholder="أدخل كلمة المرور"
                             autocomplete="current-password"
                             required
                         >
-                        <button type="button" id="togglePassword" class="password-toggle" aria-label="Show password">👁</button>
+                        <button type="button" id="togglePassword" class="password-toggle" aria-label="إظهار كلمة المرور" aria-controls="password">👁</button>
                     </div>
 
                     @error('password')
@@ -392,25 +396,25 @@
                 <div class="form-options">
                     <label class="remember-me">
                         <input type="checkbox" name="remember" value="1" {{ old('remember') ? 'checked' : '' }}>
-                        Remember me
+                        تذكرني
                     </label>
                     @if(Route::has('admin.password.request'))
-                        <a href="{{ route('admin.password.request') }}" class="forgot-link">Forgot password?</a>
+                        <a href="{{ route('admin.password.request') }}" class="forgot-link">نسيت كلمة المرور؟</a>
                     @endif
                 </div>
 
                 <button type="submit" class="login-button" id="loginButton">
-                    <span id="buttonText">Sign In</span>
+                    <span id="buttonText">تسجيل الدخول</span>
                     <span id="buttonLoader" class="button-loader" style="display: none;">
                         <span class="spinner"></span>
-                        Signing in...
+                        جارٍ تسجيل الدخول...
                     </span>
                 </button>
 
             </form>
 
             <div class="security-note">
-                🔒 Your account is protected by secure authentication.
+                🔒 حسابك محمي بنظام مصادقة آمن.
             </div>
 
         </div>
@@ -427,11 +431,11 @@
         if (password.type === 'password') {
             password.type = 'text';
             this.style.textDecoration = 'line-through';
-            this.setAttribute('aria-label', 'Hide password');
+            this.setAttribute('aria-label', 'إخفاء كلمة المرور');
         } else {
             password.type = 'password';
             this.style.textDecoration = 'none';
-            this.setAttribute('aria-label', 'Show password');
+            this.setAttribute('aria-label', 'إظهار كلمة المرور');
         }
     });
 

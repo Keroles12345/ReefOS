@@ -132,8 +132,8 @@
           <div class="collection-metric"><span class="metric-label">{{ __('المتبقي بعد المبلغ المقترح') }}</span><strong id="collection-proposed-balance">{{ $collectionBalance['remaining_balance'] ?? '0.00' }} EGP</strong></div>
         </div>
         <p class="deposit-exclusion-note" role="note">
-          {{ __('يُحتسب هذا الرصيد من مبالغ مدين 1201 الفعلية في قيود حجوزات EGP المتوازنة والمرحّلة والمرتبطة بالعمليات فقط، بعد طرح التحصيلات السابقة المثبتة.') }}
-          {{ __('لا تُحتسب الحجوزات غير المرحلة أو الملغاة أو المستردة أو ذات معالجة استرداد غير محسومة، ولا العملات الأخرى أو أرصدة COM.') }}
+          {{ __('يُحتسب الرصيد القابل للتحصيل من قيود الحجوزات المرحّلة والمتوازنة المرتبطة بالعمليات، بعملات EGP وEUR وGBP وUSD، بعد طرح التحصيلات السابقة المثبتة.') }}
+          {{ __('لا تُحتسب الحجوزات غير المرحلة أو الملغاة أو المستردة أو ذات معالجة استرداد غير محسومة، ولا أرصدة COM.') }}
         </p>
         @if(!empty($collectionBalance['block_reason']))
           <p class="statement-alert statement-error" role="alert">{{ $collectionBalance['block_reason'] }}</p>
@@ -156,7 +156,22 @@
             <input type="hidden" name="company_token" value="{{ $companyToken }}">
             <input type="hidden" name="request_key" value="{{ old('request_key', $requestKey) }}">
             <div class="deposit-form">
-              <label for="company-collection-amount">{{ __('مبلغ التحصيل بالجنيه المصري') }}
+              <label for="company-collection-currency">{{ __('عملة التحصيل') }}
+                <select class="deposit-field" id="company-collection-currency" name="currency_id" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty()) required>
+                  <option value="">{{ __('اختر العملة') }}</option>
+                  @foreach($collectionCurrencies as $currency)
+                    @php
+                      $summaryCurrencyBalance = collect(data_get($collectionBalance, 'currency_balances', []))
+                        ->first(fn ($balance) => data_get($balance, 'currency_code') === $currency->code);
+                      $remainingNative = data_get($summaryCurrencyBalance, 'remaining_native', '0.00');
+                    @endphp
+                    <option value="{{ $currency->id }}" data-remaining="{{ $remainingNative }}" data-code="{{ $currency->code }}" @disabled((float) $remainingNative <= 0) @selected((string) old('currency_id') === (string) $currency->id)>
+                      {{ $currency->code }} — {{ $remainingNative }}
+                    </option>
+                  @endforeach
+                </select>
+              </label>
+              <label for="company-collection-amount">{{ __('مبلغ التحصيل بالعملة') }}
                 <input class="deposit-field" id="company-collection-amount" type="number" name="amount" min="0.01" max="{{ $collectionBalance['remaining_balance'] ?? '0.00' }}" step="0.01" inputmode="decimal" value="{{ old('amount') }}" @disabled(empty($collectionBalance['can_collect']) || $cashboxAccounts->isEmpty()) required>
               </label>
               <label for="company-collection-destination">{{ __('حساب الصندوق أو البنك') }}
@@ -227,21 +242,32 @@
       @if($transferFeatureAvailable)
         <script>
           const collectionAmount = document.getElementById('company-collection-amount');
-          const currentCollectionBalanceCents = BigInt(@json(str_replace('.', '', (string) ($collectionBalance['remaining_balance'] ?? '0.00'))));
+          const collectionCurrency = document.getElementById('company-collection-currency');
           const amountToCents = value => {
             const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(value);
             return match ? BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0')) : 0n;
           };
-          const formatCents = cents =>
-            `${cents / 100n}.${String(cents % 100n).padStart(2, '0')} EGP`;
+          const formatCents = cents => `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
+          if (collectionCurrency && collectionAmount) {
+            collectionCurrency.addEventListener('change', () => {
+              const selected = collectionCurrency.options[collectionCurrency.selectedIndex];
+              const remaining = selected?.dataset.remaining || '0.00';
+              const code = selected?.dataset.code || '';
+              collectionAmount.max = remaining;
+              collectionAmount.value = '';
+            });
+          }
           if (collectionAmount) {
             collectionAmount.addEventListener('input', () => {
+              const selected = collectionCurrency?.options[collectionCurrency.selectedIndex];
+              const remaining = amountToCents(selected?.dataset.remaining || '0.00');
               const proposedCents = amountToCents(collectionAmount.value);
-              const boundedCents = proposedCents > currentCollectionBalanceCents
-                ? currentCollectionBalanceCents
+              const boundedCents = proposedCents > remaining
+                ? remaining
                 : proposedCents;
+              const code = selected?.dataset.code || '';
               document.getElementById('collection-proposed-balance').textContent =
-                formatCents(currentCollectionBalanceCents - boundedCents);
+                `${formatCents(remaining - boundedCents)} ${code}`;
             });
           }
         </script>
@@ -253,8 +279,26 @@
           @php
             $currencyCode = data_get($summary, 'currency_code', '');
             $currencySymbol = data_get($summary, 'currency_symbol') ?: $currencyCode;
+            $currencyBalance = collect(data_get($collectionBalance, 'currency_balances', []))
+              ->first(fn ($balance) => data_get($balance, 'currency_code') === $currencyCode);
           @endphp
-        
+          <article class="statement-panel currency-card">
+            <h3>{{ $currencyCode }}</h3>
+            <dl>
+              <dt>{{ __('الإجمالي') }}</dt>
+              <dd>{{ data_get($summary, 'amount_total', '0.00') }} {{ $currencySymbol }}</dd>
+              <dt>{{ __('المدفوع') }}</dt>
+              <dd>{{ data_get($summary, 'amount_paid', '0.00') }} {{ $currencySymbol }}</dd>
+              <dt>{{ __('المتبقي عليهم') }}</dt>
+              <dd>{{ data_get($summary, 'amount_remaining', '0.00') }} {{ $currencySymbol }}</dd>
+              @if($currencyBalance)
+                <dt>{{ __('المتبقي قابل للتحصيل') }}</dt>
+                <dd>{{ data_get($currencyBalance, 'remaining_native', '0.00') }} {{ $currencySymbol }}</dd>
+                <dt>{{ __('مقابلها بالمصري') }}</dt>
+                <dd>{{ data_get($currencyBalance, 'egp_equivalent', '0.00') }} EGP</dd>
+              @endif
+            </dl>
+          </article>
         @endforeach
       </section>
     @elseif($unassignedCurrencyBookings === 0)

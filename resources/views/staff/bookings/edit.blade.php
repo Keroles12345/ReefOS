@@ -236,18 +236,21 @@
                     <input id="rate_tax" type="number" min="0" step="0.01" name="rate_tax" required value="{{ old('rate_tax', data_get($operation, 'rate_tax', 0)) }}" @disabled(!$canEditFinancial) class="min-h-11 w-full rounded-lg border-slate-300 text-sm focus:border-teal-600 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-500">
                     @error('rate_tax')<p class="mt-1 text-sm text-rose-700" role="alert">{{ $message }}</p>@enderror
                 </div>
-                <div>
-                    <label for="method_payment" class="mb-1.5 block text-sm font-semibold text-slate-700">{{ __('طريقة الدفع') }}</label>
-                    <select id="method_payment" name="method_payment" required @disabled(!$canEditFinancial) class="min-h-11 w-full rounded-lg border-slate-300 text-sm focus:border-teal-600 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-500">
-                        <option value="cash" @selected(old('method_payment', data_get($operation, 'method_payment', 'cash')) === 'cash')>{{ __('نقدًا') }}</option>
-                        <option value="credit" @selected(old('method_payment', data_get($operation, 'method_payment')) === 'credit')>{{ __('آجل') }}</option>
-                    </select>
-                    @error('method_payment')<p class="mt-1 text-sm text-rose-700" role="alert">{{ $message }}</p>@enderror
-                </div>
-                <div>
-                    <label for="paid" class="mb-1.5 block text-sm font-semibold text-slate-700">{{ __('المبلغ المدفوع يدويًا') }}</label>
-                    <input id="paid" type="number" min="0" step="0.01" name="paid" value="{{ old('paid', data_get($operation, 'paid', data_get($operation, 'amount_paid', 0))) }}" @disabled(!$canEditFinancial) class="min-h-11 w-full rounded-lg border-slate-300 text-sm focus:border-teal-600 focus:ring-teal-600 disabled:bg-slate-100 disabled:text-slate-500">
-                    @error('paid')<p class="mt-1 text-sm text-rose-700" role="alert">{{ $message }}</p>@enderror
+                <input type="hidden" name="method_payment" value="{{ data_get($operation, 'method_payment', 'credit') }}">
+                <input type="hidden" name="paid" value="{{ data_get($operation, 'paid', data_get($operation, 'amount_paid', 0)) }}">
+                <div class="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <h3 class="font-semibold text-slate-800">{{ __('سجلات الدفع والتحصيل') }}</h3>
+                    <p class="mt-1 text-sm text-slate-600">{{ __('تُعرض طريقة الدفع والمبالغ المحصلة للقراءة فقط في شاشة التعديل. سجلات المدفوعات لا تُعدّل أو تُستبدل هنا؛ استخدم إجراء التحصيل المخصص لإضافة دفعة جديدة.') }}</p>
+                    <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                        <div>
+                            <dt class="text-xs font-semibold text-slate-500">{{ __('طريقة الدفع المسجلة') }}</dt>
+                            <dd class="mt-1 font-semibold text-slate-800">{{ data_get($operation, 'method_payment', '—') }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs font-semibold text-slate-500">{{ __('المبلغ المدفوع المسجل') }}</dt>
+                            <dd class="mt-1 font-semibold tabular-nums text-slate-800">{{ number_format((float) data_get($operation, 'paid', data_get($operation, 'amount_paid', 0)), 2) }}</dd>
+                        </div>
+                    </dl>
                 </div>
             </div>
         </section>

@@ -21,4 +21,13 @@ class EmployeeCustodyServiceTest extends TestCase
 
         self::assertSame(1000.0, $service->collectedAmount(1000, 200, 250));
     }
+
+    public function test_native_collected_amount_is_capped_and_never_negative(): void
+    {
+        $service = new EmployeeCustodyService();
+
+        self::assertSame(75.25, $service->nativeCollectedAmount(100, 75.25));
+        self::assertSame(100.0, $service->nativeCollectedAmount(100, 125));
+        self::assertSame(0.0, $service->nativeCollectedAmount(100, -5));
+    }
 }

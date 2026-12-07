@@ -96,12 +96,19 @@
             @if($availablePaymentAccounts->isNotEmpty() && $availablePaymentRegions->isNotEmpty())
               <form method="POST" action="{{ route('accounting.suppliers.transactions.store', [$selectedSupplier->id, 'payment']) }}">
                 @csrf
-                <input type="hidden" name="currency_code" value="EGP">
                 <input type="hidden" name="request_key" value="{{ old('request_key', $paymentRequestKey) }}">
                 <input type="hidden" name="return_to" value="booking_statement">
                 <div class="payment-form-grid">
                   <div class="payment-field">
-                    <label for="supplier-payment-amount">{{ __('المبلغ (EGP) *') }}</label>
+                    <label for="supplier-payment-currency">{{ __('العملة *') }}</label>
+                    <select id="supplier-payment-currency" name="currency_code" required>
+                      @foreach($currencies as $currency)
+                        <option value="{{ $currency->code }}">{{ $currency->code }} — {{ $currency->name ?? $currency->code }}</option>
+                      @endforeach
+                    </select>
+                  </div>
+                  <div class="payment-field">
+                    <label for="supplier-payment-amount">{{ __('المبلغ') }} <span id="supplier-payment-currency-label">(EGP)</span> *</label>
                     <input id="supplier-payment-amount" type="number" name="amount" min="0.01" step="0.01" max="9999999999999.99" value="{{ old('amount') }}" required>
                   </div>
                   <div class="payment-field">
@@ -113,7 +120,7 @@
                     <select id="supplier-payment-account" name="counterpart_account_id" required>
                       <option value="">{{ __('اختر حسابًا نقديًا') }}</option>
                       @foreach($availablePaymentAccounts as $account)
-                        <option value="{{ $account->id }}" @selected((string) old('counterpart_account_id') === (string) $account->id)>
+                        <option value="{{ $account->id }}" data-currency-id="{{ $account->currency_id ?? '' }}" @selected((string) old('counterpart_account_id') === (string) $account->id)>
                           {{ $account->acc_no }} — {{ $account->name }}
                         </option>
                       @endforeach
@@ -347,4 +354,28 @@
     </section>
   @endif
 </div>
+<script>
+  (() => {
+    const currencySelect = document.getElementById('supplier-payment-currency');
+    const currencyLabel = document.getElementById('supplier-payment-currency-label');
+    const accountSelect = document.getElementById('supplier-payment-account');
+    if (!currencySelect || !accountSelect) return;
+    const currencyIds = @json($currencies->mapWithKeys(fn ($currency) => [$currency->code => (int) $currency->id]));
+    const sync = () => {
+      const code = currencySelect.value || 'EGP';
+      if (currencyLabel) currencyLabel.textContent = `(${code})`;
+      const currencyId = String(currencyIds[code] || '');
+      Array.from(accountSelect.options).forEach((option) => {
+        if (!option.value) return;
+        const accountCurrencyId = option.dataset.currencyId || '';
+        option.disabled = code === 'EGP'
+          ? accountCurrencyId !== '' && accountCurrencyId !== currencyId
+          : accountCurrencyId === '' || accountCurrencyId !== currencyId;
+      });
+      if (accountSelect.selectedOptions[0]?.disabled) accountSelect.value = '';
+    };
+    currencySelect.addEventListener('change', sync);
+    sync();
+  })();
+</script>
 @endsection

@@ -214,6 +214,9 @@ class StaffBookingExtraPricingTest extends TestCase
             'id_company' => $companyId,
             'id_trip' => $tripId,
             'id_currency' => 1,
+            'price_adult' => 10,
+            'price_child' => 5,
+            'price_infant' => 0,
         ]);
         $extraId = DB::table('extras')->insertGetId([
             'tenant_id' => $tenantId,
@@ -297,7 +300,6 @@ class StaffBookingExtraPricingTest extends TestCase
             'extra' => 15,
             'discount' => 0,
             'rate_tax' => 0,
-            'method_payment' => 'cash',
             'paid' => 0,
         ]);
 
@@ -320,9 +322,12 @@ class StaffBookingExtraPricingTest extends TestCase
             'custom_hotel_name' => 'Hotel for reporting',
             'without_transfer' => true,
             'time_pickup' => null,
+            'price_adult' => 10,
+            'price_child' => 5,
+            'price_infant' => 0,
             'amount_extra' => 150,
-            'subtotal' => 250,
-            'amount_total' => 250,
+            'subtotal' => 240,
+            'amount_total' => 240,
         ]);
     }
 
@@ -340,7 +345,6 @@ class StaffBookingExtraPricingTest extends TestCase
             'price' => 100,
             'discount' => 0,
             'rate_tax' => 0,
-            'method_payment' => 'cash',
         ]);
 
         try {
@@ -353,7 +357,91 @@ class StaffBookingExtraPricingTest extends TestCase
 
             self::fail('A hotel name should be required when transfer is disabled.');
         } catch (\Illuminate\Validation\ValidationException $exception) {
-            self::assertArrayHasKey('hotel_name', $exception->errors());
+            $errors = $exception->errors();
+            self::assertArrayHasKey('hotel_name', $errors);
+            self::assertArrayNotHasKey('pick_time', $errors);
+            self::assertArrayNotHasKey('method_payment', $errors);
         }
+    }
+
+    public function test_payment_schema_setup_failure_returns_an_actionable_booking_error(): void
+    {
+        $request = Request::create('/staff/operation/save', 'POST', [
+            'trip_date' => '2026-12-10',
+            'trip_time' => '10:00',
+            'pick_time' => '09:00',
+            'adults' => 1,
+            'children' => 0,
+            'info' => 0,
+            'company_id' => DB::table('companies')->value('id'),
+            'hotel_name' => 'Hotel for payment',
+            'without_transfer' => false,
+            'currency_id' => 1,
+            'price' => 10,
+            'discount' => 0,
+            'rate_tax' => 0,
+            'tenders' => [
+                ['payment_method' => 'cash', 'currency_id' => 1, 'amount' => 10],
+            ],
+        ]);
+
+        $response = (new StaffOperations)->saveOperation(
+            $request,
+            Mockery::mock(BookingLifecycleService::class),
+            Mockery::mock(BookingNotificationDispatcher::class),
+            new TicketMailTransportGuard,
+        );
+
+        self::assertSame(
+            'لم يكتمل حفظ الحجز أو تسجيل الدفعة؛ تحديث محاسبة العملات غير مثبت. يرجى إبلاغ مسؤول النظام لتثبيت التحديث وإعداد الحسابات، ثم إعادة المحاولة.',
+            $response->getSession()->get('error'),
+        );
+        $this->assertDatabaseHas('operations', [
+            'booking_id' => '26010001',
+            'amount_total' => 0,
+            'amount_paid' => 0,
+            'status_payment' => 'pending',
+        ]);
+    }
+
+    public function test_unconfigured_payment_accounts_return_an_actionable_booking_error(): void
+    {
+        $request = Request::create('/staff/operation/save', 'POST', [
+            'trip_date' => '2026-12-10',
+            'trip_time' => '10:00',
+            'adults' => 1,
+            'children' => 0,
+            'info' => 0,
+            'company_id' => DB::table('companies')->value('id'),
+            'hotel_name' => 'Hotel for payment',
+            'without_transfer' => true,
+            'currency_id' => 1,
+            'price' => 10,
+            'discount' => 0,
+            'rate_tax' => 0,
+            'tenders' => [
+                ['payment_method' => 'cash', 'currency_id' => 1, 'amount' => 10],
+            ],
+        ]);
+        $paymentAccounting = Mockery::mock(\App\Services\SplitCurrencyPaymentAccountingService::class);
+        $paymentAccounting->shouldReceive('collectStaffBatch')
+            ->once()
+            ->andThrow(new \Symfony\Component\HttpKernel\Exception\HttpException(
+                503,
+                'Payment accounting accounts are not configured for this tenant.',
+            ));
+
+        $response = (new StaffOperations)->saveOperation(
+            $request,
+            Mockery::mock(BookingLifecycleService::class),
+            Mockery::mock(BookingNotificationDispatcher::class),
+            new TicketMailTransportGuard,
+            $paymentAccounting,
+        );
+
+        self::assertSame(
+            'لم يكتمل حفظ الحجز أو تسجيل الدفعة؛ إعداد حسابات الدفع غير مكتمل. يرجى من مسؤول النظام فتح «إعداد طرق الدفع» وربط طريقة الدفع والعملة بالحساب المناسب وإكمال الحسابات الأساسية، ثم إعادة المحاولة.',
+            $response->getSession()->get('error'),
+        );
     }
 }

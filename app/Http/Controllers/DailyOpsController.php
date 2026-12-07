@@ -44,7 +44,10 @@ class DailyOpsController extends Controller
             )
             ->when(
                 $assignmentType === 'vehicle' && Schema::hasColumn('operations', 'without_transfer'),
-                fn ($query) => $query->where('operations.without_transfer', false),
+                fn ($query) => $query->where(function ($transferQuery) {
+                    $transferQuery->whereNull('operations.without_transfer')
+                        ->orWhere('operations.without_transfer', false);
+                }),
             )
             ->when(
                 $assignmentType === 'vehicle',

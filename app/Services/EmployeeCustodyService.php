@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class EmployeeCustodyService
@@ -41,9 +42,48 @@ class EmployeeCustodyService
         ]);
     }
 
-    public function cashAccountId(): int
+    public function cashAccountId(?int $accountId = null, ?int $currencyId = null): int
     {
-        $account = \App\Support\TenantDatabase::table('accounts')->where('name', 'الصندوق')->where('type', 'أصول')->first();
+        if ($accountId === null && $currencyId === null) {
+            return $this->legacyCashAccountId();
+        }
+        if ($accountId === null || $currencyId === null) {
+            throw ValidationException::withMessages([
+                'cash_account_id' => 'يجب تحديد حساب الصندوق وعملته.',
+            ]);
+        }
+
+        if (! Schema::hasColumn('accounts', 'is_cashbox')
+            || ! Schema::hasColumn('accounts', 'is_active')
+            || ! Schema::hasColumn('accounts', 'currency_id')) {
+            abort(503, 'Employee custody currency accounting is not installed.');
+        }
+
+        $account = \App\Support\TenantDatabase::table('accounts')->where('id', $accountId)->first();
+        $currency = DB::table('currencies')->where('id', $currencyId)->where('is_active', true)->first(['id', 'code']);
+        $egpId = DB::table('currencies')->where('code', 'EGP')->value('id');
+        $accountCurrencyId = $account?->currency_id === null ? (int) $egpId : (int) $account->currency_id;
+
+        if (! $account
+            || ! (bool) $account->is_active
+            || ! (bool) $account->is_cashbox
+            || $account->type !== 'أصول'
+            || ! $currency
+            || $accountCurrencyId !== $currencyId) {
+            throw ValidationException::withMessages([
+                'cash_account_id' => 'اختر حساب صندوق أو بنك نشطًا ومخصصًا للعملة المحددة.',
+            ]);
+        }
+
+        return (int) $account->id;
+    }
+
+    private function legacyCashAccountId(): int
+    {
+        $account = \App\Support\TenantDatabase::table('accounts')
+            ->where('name', 'الصندوق')
+            ->where('type', 'أصول')
+            ->first();
         if ($account) {
             return (int) $account->id;
         }
@@ -76,5 +116,10 @@ class EmployeeCustodyService
             : 0;
 
         return round($totalAmountEgp * $paidRatio, 2);
+    }
+
+    public function nativeCollectedAmount(float $operationTotal, float $amountPaid): float
+    {
+        return round(min(max($amountPaid, 0), max($operationTotal, 0)), 2);
     }
 }

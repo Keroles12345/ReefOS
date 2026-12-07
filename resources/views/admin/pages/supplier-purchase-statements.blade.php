@@ -11,11 +11,12 @@
       </div>
     </div>
     <div class="grid-2">
-      <div class="panel"><div class="hint">إجمالي المشتريات</div><strong class="num">{{ number_format($summary['purchase_total'], 2) }} EGP</strong></div>
-      <div class="panel"><div class="hint">المشتريات النقدية</div><strong class="num">{{ number_format($summary['cash_total'], 2) }} EGP</strong></div>
-      <div class="panel"><div class="hint">المشتريات الآجلة</div><strong class="num">{{ number_format($summary['credit_total'], 2) }} EGP</strong></div>
-      <div class="panel"><div class="hint">إجمالي المدفوع</div><strong class="num">{{ number_format($summary['paid_total'], 2) }} EGP</strong></div>
-      <div class="panel"><div class="hint">الرصيد المتبقي</div><strong class="num">{{ number_format($summary['remaining_total'], 2) }} EGP</strong></div>
+      @php($statementCurrency = ($filters['currency_code'] ?? '') ?: 'EGP')
+      <div class="panel"><div class="hint">إجمالي المشتريات</div><strong class="num">{{ number_format($summary['purchase_total'], 2) }} {{ $statementCurrency }}</strong></div>
+      <div class="panel"><div class="hint">المشتريات النقدية</div><strong class="num">{{ number_format($summary['cash_total'], 2) }} {{ $statementCurrency }}</strong></div>
+      <div class="panel"><div class="hint">المشتريات الآجلة</div><strong class="num">{{ number_format($summary['credit_total'], 2) }} {{ $statementCurrency }}</strong></div>
+      <div class="panel"><div class="hint">إجمالي المدفوع</div><strong class="num">{{ number_format($summary['paid_total'], 2) }} {{ $statementCurrency }}</strong></div>
+      <div class="panel"><div class="hint">الرصيد المتبقي</div><strong class="num">{{ number_format($summary['remaining_total'], 2) }} {{ $statementCurrency }}</strong></div>
     </div>
   </div>
 
@@ -36,6 +37,17 @@
           <option value="">الكل</option>
           <option value="cash" @selected(($filters['payment_method'] ?? '') === 'cash')>نقدي</option>
           <option value="credit" @selected(($filters['payment_method'] ?? '') === 'credit')>آجل</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="purchase-statement-currency">العملة</label>
+        <select id="purchase-statement-currency" name="currency_code">
+          <option value="">كل العملات</option>
+          @foreach($currencies as $currency)
+            <option value="{{ $currency->code }}" @selected(($filters['currency_code'] ?? '') === $currency->code)>
+              {{ $currency->code }} — {{ $currency->name ?? $currency->code }}
+            </option>
+          @endforeach
         </select>
       </div>
       <div class="field"><label for="purchase-statement-from">من تاريخ</label><input id="purchase-statement-from" type="date" name="from" value="{{ $filters['from'] ?? '' }}"></div>
@@ -62,9 +74,9 @@
               <td dir="ltr">{{ $row['reference'] ?: '—' }}</td>
               <td>{{ $row['payment_method'] === 'credit' ? 'آجل' : 'نقدي' }}</td>
               <td>{{ $row['payment_method'] === 'credit' ? $row['expense_account'] : $row['cash_account'] }}</td>
-              <td class="num">{{ number_format($row['purchase_amount'], 2) }} EGP</td>
-              <td class="num">{{ number_format($row['paid_amount'], 2) }} EGP</td>
-              <td class="num">{{ number_format($row['remaining_amount'], 2) }} EGP</td>
+              <td class="num">{{ number_format($row['purchase_amount'], 2) }} {{ $row['currency_code'] }}</td>
+              <td class="num">{{ number_format($row['paid_amount'], 2) }} {{ $row['currency_code'] }}</td>
+              <td class="num">{{ number_format($row['remaining_amount'], 2) }} {{ $row['currency_code'] }}</td>
               <td>{{ $row['status'] === 'paid' ? 'مدفوعة' : ($row['status'] === 'partial' ? 'مدفوعة جزئيًا' : 'غير مدفوعة') }}</td>
             </tr>
           @empty

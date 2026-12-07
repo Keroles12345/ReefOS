@@ -3,21 +3,26 @@ function getSelectedCurrency() {
     const currencySelect = document.getElementById('currency_id');
 
     const currencyId = currencySelect.value;
+    const selectedOption = currencySelect.selectedOptions[0];
+    const selectedRate = Number(selectedOption?.dataset.rate);
 
     const currency = window.currencies.find(
         c => Number(c.id) === Number(currencyId)
     );
 
-    // Default currency = EGP
     if (!currency) {
         return {
             code: 'EGP',
-            symbol: 'ج.م',
-            exchange_rate: 1
+            symbol: selectedOption?.dataset.symbol || 'ج.م',
+            exchange_rate: selectedRate > 0 ? selectedRate : 1
         };
     }
 
-    return currency;
+    return {
+        ...currency,
+        symbol: selectedOption?.dataset.symbol || currency.symbol,
+        exchange_rate: selectedRate > 0 ? selectedRate : Number(currency.exchange_rate)
+    };
 }
 
 
@@ -93,6 +98,7 @@ function calculateTotal() {
     // =====================================================
 
     let extraEGP = 0;
+    const guestCount = adults + children + infants;
 
     document
         .querySelectorAll('.extra-checkbox:checked')
@@ -101,7 +107,7 @@ function calculateTotal() {
             const extraPrice =
                 Number(checkbox.dataset.extra) || 0;
 
-            extraEGP += extraPrice;
+            extraEGP += extraPrice * guestCount;
 
         });
 
@@ -110,10 +116,11 @@ function calculateTotal() {
     // Discount
     // =====================================================
 
-    const discountEGP =
+    const discountNative =
         parseFloat(
             document.getElementById('discount').value
         ) || 0;
+    const discountEGP = discountNative * Number(getSelectedCurrency().exchange_rate);
 
     const taxRate =
         parseFloat(
@@ -193,6 +200,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const adultsInput =
         document.querySelector('[name="adults"]');
+    if (adultsInput && (!adultsInput.value || Number(adultsInput.value) < 0)) {
+        adultsInput.value = '0';
+    }
 
     const childrenInput =
         document.querySelector('[name="children"]');
@@ -292,10 +302,8 @@ document.addEventListener('DOMContentLoaded', () => {
         updatePaidVisibility
     );
 
-    companySelect.addEventListener('change', async () => {
-        const selectedCompanyId = companySelect.value;
+    async function syncCompanyPrices(selectedCompanyId, revertOnFailure = true) {
         const previousCompanyId = companySelect.dataset.previousValue || selectedCompanyId;
-
         companySelect.disabled = true;
         companyError.classList.add('hidden');
 
@@ -320,12 +328,18 @@ document.addEventListener('DOMContentLoaded', () => {
             companySelect.dataset.previousValue = data.company_id;
             calculateTotal();
         } catch (error) {
-            companySelect.value = previousCompanyId;
+            if (revertOnFailure) {
+                companySelect.value = previousCompanyId;
+            }
             companyError.textContent = error.message;
             companyError.classList.remove('hidden');
         } finally {
             companySelect.disabled = false;
         }
+    }
+
+    companySelect.addEventListener('change', async () => {
+        await syncCompanyPrices(companySelect.value);
     });
 
     companySelect.dataset.previousValue = companySelect.value;
@@ -381,6 +395,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     calculateTotal();
     updatePaidVisibility();
+    syncCompanyPrices(companySelect.value, false);
 
 });
    document.getElementById('enableExtras').addEventListener('change', function () {

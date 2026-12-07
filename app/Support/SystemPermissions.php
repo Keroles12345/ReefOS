@@ -82,6 +82,7 @@ final class SystemPermissions
         'extras' => ['label' => 'الخدمات الإضافية', 'actions' => ['view', 'create', 'update', 'delete']],
         'company_prices' => ['label' => 'أسعار الشركات', 'actions' => ['view', 'create', 'update', 'delete']],
         'currency_rates' => ['label' => 'أسعار صرف العملات', 'actions' => ['view', 'update']],
+        'payment_methods' => ['label' => 'وسائل الدفع والحسابات', 'actions' => ['view', 'update']],
         'boats' => ['label' => 'المراكب', 'actions' => ['view', 'create', 'update', 'delete']],
         'vehicles' => ['label' => 'المركبات', 'actions' => ['view', 'create', 'update', 'delete']],
         'drivers' => ['label' => 'السائقون', 'actions' => ['view', 'create', 'update', 'delete']],
@@ -215,6 +216,9 @@ final class SystemPermissions
         if ($uri === 'staff/operations') {
             return 'staff_dashboard';
         }
+        if ($uri === 'staff/bookings/tickets/print') {
+            return 'tickets';
+        }
         if (str_starts_with($uri, 'staff/bookings')) {
             return 'staff_bookings';
         }
@@ -251,7 +255,8 @@ final class SystemPermissions
         if (str_starts_with($uri, 'vehicle-revenues')) {
             return 'vehicle_revenues';
         }
-        if (preg_match('/^(api\\/)?accounts(?:\\/|$)/', $uri)
+        if ($uri === 'financial-accounts'
+            || preg_match('/^(api\\/)?accounts(?:\\/|$)/', $uri)
             || str_starts_with($uri, 'templates/accounts')
             || $uri === 'api/next-movement-no') {
             return 'accounts';
@@ -340,6 +345,7 @@ final class SystemPermissions
                 'extras' => 'extras',
                 'company-prices' => 'company_prices',
                 'currency-rates' => 'currency_rates',
+                'payment-methods' => 'payment_methods',
                 'boats' => 'boats',
                 'vehicles' => 'vehicles',
                 'drivers' => 'drivers',
@@ -355,6 +361,12 @@ final class SystemPermissions
         $name = strtolower($routeName ?? '');
         if (str_ends_with($name, '.reverse')) {
             return 'reverse';
+        }
+        if ($name === 'staff.bookings.payments.store') {
+            return 'update';
+        }
+        if ($name === 'staff.bookings.tickets.print') {
+            return 'view';
         }
         if (str_contains($name, '.export') || str_ends_with($uri, '.xlsx')) {
             return 'export';
